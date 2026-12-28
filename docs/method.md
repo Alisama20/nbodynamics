@@ -64,13 +64,15 @@ It is not the whole effect. The period has a relative error of the order of $`GM
 The energy of two charges, $`k\,q_iq_j/r`$, falls so slowly that the sum over the images of a periodic box depends on the order of the terms. Ewald [7] put around each charge a cloud with the shape of a Gaussian and the opposite sign, and then took the clouds out. The energy is
 
 ```math
-E = k\sum_{i<j} q_iq_j\,\frac{\mathrm{erfc}(\alpha r_{ij})}{r_{ij}}
-+ \frac{k}{2\pi V}\sum_{\mathbf m\neq 0}\frac{e^{-\pi^2m^2/\alpha^2}}{m^2}\,\Bigl|\sum_j q_j\,e^{2\pi i\,\mathbf m\cdot\mathbf r_j}\Bigr|^2
-- \frac{k\alpha}{\sqrt\pi}\sum_i q_i^2 - \frac{\pi k}{2V\alpha^2}\Bigl(\sum_i q_i\Bigr)^2 .
+\begin{aligned}
+E ={}& k \sum_{i \lt j} q_i q_j \frac{\mathrm{erfc}(\alpha r_{ij})}{r_{ij}}
++ \frac{k}{2 \pi V} \sum_{\mathbf{m} \ne 0} \frac{\exp(-\pi^2 m^2 / \alpha^2)}{m^2} \left| \sum_j q_j \exp(2 \pi i \, \mathbf{m} \cdot \mathbf{r}_j) \right|^2 \\
+&- \frac{k \alpha}{\sqrt{\pi}} \sum_i q_i^2 - \frac{\pi k}{2 V \alpha^2} \left( \sum_i q_i \right)^2 .
+\end{aligned}
 ```
 
 - **First sum:** the charges with their clouds. It is short, so it has a cutoff $`r_c`$ and uses the list of neighbours.
-- **Second sum:** the clouds, which are smooth. The waves $`\mathbf m`$ are the ones of the box. The charges go to the points of a mesh with splines, and a Fourier transform does the sum (Essmann et al. [8]). The time grows as $`N\log N`$.
+- **Second sum:** the clouds, which are smooth. The waves $`\mathbf{m}`$ are the ones of the box. The charges go to the points of a mesh with splines, and a Fourier transform does the sum (Essmann et al. [8]). The time grows as $`N \log N`$.
 - **The rest:** each charge does not act on its own cloud, and a uniform background cancels the total charge, if there is one.
 
 It is the energy of a crystal inside a conductor. The virial of the second sum has the factor $`1 - 2\pi^2m^2/\alpha^2`$ for each wave, because the clouds do not grow with the box.
@@ -91,10 +93,10 @@ V(r) = b\left(1 + \frac{z_i}{n_i} + \frac{z_j}{n_j}\right)e^{(\sigma_i + \sigma_
 
 The first term is the repulsion between two ions that touch, with their charge $`z`$, the number $`n`$ of electrons of their outer shell and their radius $`\sigma`$. The other two are the attraction of van der Waals. The parameters come from the crystals at room temperature.
 
-The conductivity comes from the motion of the total dipole $`\mathbf M = \sum_i q_i\mathbf r_i`$, as the diffusion comes from the one of each ion:
+The conductivity comes from the motion of the total dipole $`\mathbf{M} = \sum_i q_i \mathbf{r}_i`$, as the diffusion comes from the one of each ion:
 
 ```math
-\langle|\mathbf M(t) - \mathbf M(0)|^2\rangle \to 6Vk_BT\,\sigma t .
+\langle |\mathbf{M}(t) - \mathbf{M}(0)|^2 \rangle \to 6 V k_B T \, \sigma t .
 ```
 
 **Units.** With electronvolts, ångströms and atomic masses, the unit of time is $`\text{Å}\sqrt{\text{u}/\text{eV}} = 10.18`$ fs. The constants `COULOMB`, `BOLTZMANN`, `FEMTOSECOND` and `BAR` are for these units.
