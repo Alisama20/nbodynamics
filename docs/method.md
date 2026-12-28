@@ -79,7 +79,7 @@ with $`R`$ the radius of a group around its centre of mass. The gravity between 
 | 30,000 | 8.9 s | 0.56 s | 1.5 s | 3.2 s |
 | 300,000 | 15 minutes (extrapolated) | 3.8 s | 8.4 s | 27 s |
 
-These are for a cluster with a dense centre. A disc is some 3 times faster.
+These are for a cluster with a dense centre. A disc is some 4 times faster.
 
 **Two exact solutions**, with 20,000 bodies ([`gravity.py`](../benchmarks/gravity.py)). A cold and uniform sphere falls on itself in a time $`\pi\sqrt{R^3/8GM}`$, and its radius follows a cycloid. A sphere of Plummer in equilibrium stays as it is: after 20 units of time, the radius with half of the mass changes by 1 %.
 
