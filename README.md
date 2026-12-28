@@ -13,9 +13,10 @@ A small Python library that moves particles, from atoms to planets:
 m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
 ```
 
-- **Forces:** gravity, Lennard-Jones, electric charges, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
+- **Forces:** gravity, Lennard-Jones, electric charges, springs, angles, torsions, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
 - **Symplectic integrators** of order 2, 4, 6 and 8. The error of the energy stays bounded in long simulations.
 - **Molecular dynamics:** periodic boxes, crystals, a heat bath, temperature, pressure, radial distribution, diffusion and conductivity.
+- **Molecules:** boxes of water or solar salt in one line, or of your own molecules, rigid or with bonds that move.
 - **Molten salts:** 16 alkali halides, ready to use, with the potential of Tosi and Fumi.
 - **Gravity of many bodies:** 30,000 bodies take 0.6 s and not 9 s, with the error that you ask for.
 - **Orbits:** the Solar System from the ephemeris of the Jet Propulsion Laboratory, orbital elements, the advance of the perihelion in general relativity, and bodies that collide and join.
@@ -82,6 +83,22 @@ run = salt.run(step=4 * FEMTOSECOND, steps=2000, every=10)
 
 `Coulomb` works in a periodic box, where it adds all the images, and also in empty space. Its only parameter is the tolerance: with the default, the error of the forces is 1 part in 10,000.
 
+`liquid` makes a box with molecules and their forces. Here, water at 298 K:
+
+```python
+from verletnbody import liquid
+
+water = liquid({"SPC/E": 216}, density=0.997, seed=1)  # g/cm³
+bath = Langevin(298 * BOLTZMANN, friction=0.05)
+x = water.positions
+box = Simulation(
+    x, 0 * x, water.masses, water.forces, box=water.box, rigid=water.rigid, bath=bath, seed=1
+)
+run = box.run(step=2 * FEMTOSECOND, steps=1000, every=10)
+```
+
+`{"nitrate": 100, "sodium": 64, "potassium": 36}` is solar salt, the liquid that stores the heat of solar plants. A `Molecule` with your own atoms, charges and springs also works. `rigid` has the distances that do not change.
+
 For many bodies, give `Gravity` a tolerance too. The ones that are far away then act in groups, and the error of the forces is the one that you ask for:
 
 ```python
@@ -108,6 +125,10 @@ With `kinds`, the function also gets the kind of both particles, for a mixture. 
 **The orbit of Mercury** ([`mercury.py`](examples/mercury.py)). It turns because the other planets pull it, but Newton is 43 seconds of arc short after a century. With general relativity, the simulation gives 565.7 and the ephemeris 565.9.
 
 <img width="520" alt="Turn of the orbit of Mercury from 2000 to 2100: the simulation with relativity follows the points of the ephemeris, and the one of Newton falls behind" src="docs/images/mercury.png">
+
+**A bar of water that becomes a drop** ([`drop.py`](examples/drop.py)), because of the surface tension. They are 300 molecules at 340 K, and it takes 30 ps.
+
+<img width="432" alt="A bar of molecules of water in empty space becomes shorter and rounder, until it is a drop" src="docs/images/drop.gif">
 
 **A crystal of salt that melts** ([`salt_crystal.py`](examples/salt_crystal.py)) in empty space. The energy jumps when the cube breaks, and then some ions leave in chains. It is heated by 1200 K in 0.14 ns, so it melts above the real melting point.
 
@@ -170,7 +191,7 @@ The black lines are two standard errors. The conductivity of the four salts agre
 
 ## Choosing the step
 
-- With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs.
+- With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs. For molecules, 2 fs with fixed distances and 1 fs or less with springs.
 - For orbits without close encounters, order 8 is the fastest if the error has to be below 1e-5.
 - If the energy of a simulation without a heat bath drifts, the step is too long.
 
@@ -178,7 +199,8 @@ The black lines are two standard errors. The conductivity of the four salts agre
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
 - It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 3 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
-- There are no molecules with fixed bonds or angles yet, and the pressure cannot be fixed.
+- The pressure cannot be fixed yet, only the volume.
+- Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water.
 - The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.
 

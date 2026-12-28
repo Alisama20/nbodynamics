@@ -139,6 +139,9 @@ def test_relax_goes_downhill():
     np.testing.assert_allclose(
         lengths(molecules.positions, pairs), np.tile(lengths(TRIANGLE, SIDES), 8), rtol=1e-11
     )
+    # A first step that is too long for the fixed distances is only tried again.
+    before = molecules.relax(steps=0)
+    assert molecules.relax(steps=20, reach=50.0) <= before
     # Nothing moves without forces.
     alone = Simulation([[0.0, 0]], [[0.0, 0]], 1.0, LennardJones())
     assert alone.relax() == 0

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 
-from verletnbody.forces import Array, Force, Indices, Result
+from verletnbody.forces import Array, Force, Result
 
 __all__ = ["Angles", "Bonds", "Torsions"]
 
@@ -171,9 +171,3 @@ class Torsions(Bonded):
         q = slope[:, None] * (one - cosine * other) / second
         slopes = [np.cross(b, p), np.cross(p, a) + np.cross(c, q), np.cross(q, b)]
         return self.collect(energy, edges, slopes, len(positions))
-
-
-def shift(particles: Indices, size: int, count: int, start: int = 0) -> Indices:
-    """Repeat the rows for several copies of a molecule, one after the other."""
-    copies = start + size * np.arange(count)[:, None, None]
-    return np.asarray((particles + copies).reshape(-1, particles.shape[1]))

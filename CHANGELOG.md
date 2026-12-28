@@ -7,8 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Gravity(tolerance=...)`: the bodies that are far away act in groups, with a tree of cells (#6). The time grows almost as the number of bodies, and the error is measured and kept below the tolerance.
-- Benchmark of gravity: time, error, the collapse of a sphere and a cluster in equilibrium.
-- Example: two galaxies that meet.
+- `Bonds`, `Angles` and `Torsions`: springs that keep the shape of a molecule (#12).
+- `Simulation(rigid=...)`: distances that do not change, with the algorithm RATTLE (#12). They work with all the integrators and with the heat bath, and the temperature and the pressure count them.
+- `LennardJones`, `Pair` and `Coulomb` can leave out some pairs of particles, with `exclude` (#12).
+- `liquid`: a box with molecules at some density, with their forces. `MOLECULES` has water (SPC/E, TIP3P and SPC/Fw) and the ions of solar salt, and `Molecule` is for any other (#13).
+- `Simulation.relax`: moves the particles downhill before a simulation.
+- Benchmarks: gravity (time, error, the collapse of a sphere and a cluster in equilibrium), water (diffusion, dielectric constant and structure) and molten nitrates (density and conductivity).
+- Examples: two galaxies that meet, and a bar of water that becomes a drop.
+
+### Changed
+
+- The pairs with a cutoff are added in blocks that fit in the cache. The step is some 1.5 times faster, and 3 times if many simulations run at the same time.
+- In a small box, the list of neighbours uses the margin that fits, and is not made again at each step.
 
 ## [0.2.0] - 2026-12-28
 
