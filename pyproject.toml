@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "verletnbody"
-description = "Molecular dynamics and gravity with symplectic integrators"
+description = "Renamed to nbodynamics: molecular dynamics and gravity with symplectic integrators"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]

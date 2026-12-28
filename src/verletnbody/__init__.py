@@ -46,4 +46,4 @@ __all__ = [
     "solar_system",
     "state_of",
 ]
-__version__ = "0.2.0"
+__version__ = "0.2.1"

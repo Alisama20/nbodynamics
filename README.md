@@ -1,5 +1,7 @@
 # verletnbody
 
+> **This library is now [`nbodynamics`](https://pypi.org/project/nbodynamics/).** Use `pip install nbodynamics` and `import nbodynamics`. The rest is the same. This is the last version with the old name.
+
 [![CI](https://github.com/Alisama20/verletnbody/actions/workflows/ci.yml/badge.svg)](https://github.com/Alisama20/verletnbody/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/verletnbody)](https://pypi.org/project/verletnbody/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
