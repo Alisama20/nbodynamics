@@ -54,6 +54,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --all-extras
       - run: ls examples/*.py | xargs -P 4 -I{} sh -c 'uv run python {} && echo "{} done"'
+      - run: uv run --with openmm python benchmarks/another_program.py
 
   build:
     runs-on: ubuntu-latest

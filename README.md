@@ -177,12 +177,18 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | Density of molten NaCl at 1082 K (g/cm³) | 1.457 ± 0.003 | 1.465 | simulation [3] |
 | First peak of Na-Cl at 1550 K: distance (Å) and height | 2.55 and 3.45 | 2.6 and 3.5 | simulation [4] |
 | Diffusion of Na and Cl at 1550 K (10⁻⁵ cm²/s) | 16.2 ± 0.2 and 14.8 ± 0.2 | 16 and 14 | simulation [4] |
+| Density of molten NaNO₃ at 673 K (g/cm³) | 1.757 ± 0.003 | 1.759 ± 0.003 | OpenMM, my run |
+| Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.005 | 1.739 ± 0.002 | OpenMM, my run |
+| The same | 1.739 ± 0.005 | 1.836 | measured [9] |
+| Forces in water and in molten nitrates | | different by less than 1 in 10,000 | [OpenMM](benchmarks/another_program.py) |
 
 Density and conductivity of four molten chlorides, against measurements [5]:
 
 <img width="640" alt="Bars with the simulated and the measured density and conductivity of LiCl, NaCl, KCl and RbCl" src="docs/images/chlorides.png">
 
 The black lines are two standard errors. The conductivity of the four salts agrees with the measurements within them. The density is 5 to 9 % too low. That comes from the potential: another group found the same densities with it, within 1 % [6].
+
+In solar salt the density is 5 % too low, and the ions are SLOWER times slower than the real ones. That is also the potential, because OpenMM gives the same with it. So use it for the structure and not for the conductivity. [More about it](docs/method.md#molecules).
 
 1. NIST, [*SPC/E water reference calculations*](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff).
 2. [*Lattice constant*](https://en.wikipedia.org/wiki/Lattice_constant), with the measurements of each crystal.
@@ -192,6 +198,7 @@ The black lines are two standard errors. The conductivity of the four salts agre
 6. H. Wang et al., *Comparison of fixed charge and polarizable models for predicting the structural, thermodynamic, and transport properties of molten alkali chlorides*, [J. Chem. Phys. **153**, 214502 (2020)](https://doi.org/10.1063/5.0023225), figure 2.
 7. Z. A. Piskulich and W. H. Thompson, *Examining the role of different molecular interactions on activation energies and activation volumes in liquid water*, [J. Chem. Theory Comput. **17**, 2659 (2021)](https://doi.org/10.1021/acs.jctc.0c01217).
 8. O. Gereben and L. Pusztai, *On the accurate calculation of the dielectric constant from molecular dynamics simulations: the case of SPC/E and SWM4-DP water*, [Chem. Phys. Lett. **507**, 80 (2011)](https://doi.org/10.1016/j.cplett.2011.02.064).
+9. A. B. Zavoico, *Solar power tower design basis document*, [SAND2001-2100 (2001)](https://doi.org/10.2172/786629).
 
 ## Choosing the step
 
@@ -205,7 +212,7 @@ The black lines are two standard errors. The conductivity of the four salts agre
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
 - It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 3 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
 - The pressure cannot be fixed yet, only the volume.
-- Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water.
+- Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water, and they move too slowly.
 - The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.
 

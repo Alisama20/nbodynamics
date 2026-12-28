@@ -170,9 +170,25 @@ The diffusion is slower in a small periodic box. It has the correction of Yeh an
 
 So with springs, `Trajectory.temperature` is a bit low, and the pressure too. The error is four times smaller with half the step.
 
-**Molten nitrates.** The potential of Anagnostopoulos et al. [21] for solar salt has charges, Lennard-Jones, and springs inside the nitrate. I looked for the density without pressure ([`solar_salt.py`](../benchmarks/solar_salt.py)):
+**The same forces as another program.** With the same positions, the forces on the atoms of water and of molten nitrates are the ones of [OpenMM](https://openmm.org), with a difference below 1 in 10,000 ([`another_program.py`](../benchmarks/another_program.py)). The CI checks it.
 
-SALT_TABLE
+**Molten nitrates.** The potential of Anagnostopoulos et al. [21, 24] for solar salt has charges, Lennard-Jones, and springs inside the nitrate. I looked for the density without pressure, with boxes of 600 atoms ([`solar_salt.py`](../benchmarks/solar_salt.py)):
+
+| Density (g/cm³) | Simulated | Measured [25, 26] | Difference |
+|---|---|---|---|
+| NaNO₃ at 673 K | 1.757 ± 0.003 | 1.839 | -4.4 % |
+| KNO₃ at 673 K | 1.703 ± 0.002 | 1.824 | -6.6 % |
+| Solar salt at 573 K | 1.798 ± 0.004 | 1.899 | -5.3 % |
+| Solar salt at 673 K | 1.739 ± 0.005 | 1.836 | -5.3 % |
+| Solar salt at 823 K | 1.639 ± 0.006 | 1.740 | -5.8 % |
+
+The authors of the potential find 1.86 in NaNO₃ at 673 K, as the measurements, and I could not repeat it. OpenMM at constant pressure, with 1500 atoms, gives 1.759 ± 0.003 in NaNO₃ and 1.739 ± 0.002 in solar salt, the same as this library. If the sizes of two different atoms are joined with the geometric mean, that is what LAMMPS does if nobody says another thing, it goes up to 1.786 ± 0.003, so this is not all of it.
+
+The ions of this potential are too slow:
+
+MOTION_TABLE
+
+So use it for the structure, and not for the conductivity. The authors also find diffusions from two to four times lower than the measured ones [24].
 
 ## Heat bath
 
@@ -228,3 +244,6 @@ The rest is relativity, the asteroids and the Moon.
 21. A. Anagnostopoulos, A. Alexiadis and Y. Ding, *Molecular dynamics simulation of solar salt (NaNO3-KNO3) mixtures*, Sol. Energy Mater. Sol. Cells **200**, 109897 (2019).
 22. R. L. Davidchack, *Discretization errors in molecular dynamics simulations with deterministic and stochastic thermostats*, J. Comput. Phys. **229**, 9323 (2010).
 23. L. B. Skinner et al., *Benchmark oxygen-oxygen pair-distribution function of ambient water from x-ray diffraction measurements with a wide Q-range*, J. Chem. Phys. **138**, 074506 (2013).
+24. A. Anagnostopoulos, *Fundamental understanding of the interfacial behavior of molten salt based nanosuspensions*, [PhD thesis, University of Birmingham (2020)](https://etheses.bham.ac.uk/id/eprint/10635/), tables 5.1 and 5.3 and figure 5.7.
+25. G. J. Janz et al., *Molten salts: volume 1*, [NSRDS-NBS 15 (1968)](https://doi.org/10.6028/NBS.NSRDS.15), for the pure salts.
+26. A. B. Zavoico, *Solar power tower design basis document*, [SAND2001-2100 (2001)](https://doi.org/10.2172/786629), for solar salt.

@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LennardJones`, `Pair` and `Coulomb` can leave out some pairs of particles, with `exclude` (#12).
 - `liquid`: a box with molecules at some density, with their forces. `MOLECULES` has water (SPC/E, TIP3P and SPC/Fw) and the ions of solar salt, and `Molecule` is for any other (#13).
 - `Simulation.relax`: moves the particles downhill before a simulation.
-- Benchmarks: gravity (time, error, the collapse of a sphere and a cluster in equilibrium), water (diffusion, dielectric constant and structure) and molten nitrates (density and conductivity).
+- Benchmarks: gravity (time, error, the collapse of a sphere and a cluster in equilibrium), water (diffusion, dielectric constant and structure), molten nitrates (density and motion of the ions), and the forces of OpenMM, that the CI also checks.
 - Examples: two galaxies that meet, and a bar of water that becomes a drop.
 
 ### Changed
