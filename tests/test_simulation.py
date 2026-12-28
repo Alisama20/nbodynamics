@@ -198,3 +198,8 @@ def test_step_that_is_too_long():
     simulation = Simulation(x, v, 1.0, LennardJones(), box=6.0)
     with pytest.raises(FloatingPointError, match="shorter step"):
         simulation.run(0.1, 2000, 2000)
+
+
+def test_positions_from_the_centre_of_mass():
+    pair = Simulation([[0.0], [3.0]], [[1.0], [1.0]], [1, 2], Pair(lambda r: (0 * r, 0 * r)))
+    np.testing.assert_allclose(pair.run(0.5, 4).relative, np.tile([[-2.0], [1.0]], (5, 1, 1)))

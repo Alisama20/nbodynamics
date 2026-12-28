@@ -1,6 +1,8 @@
 """Molecular dynamics and gravity with symplectic integrators."""
 
 from verletnbody.analysis import mean_square_displacement, radial_distribution
+from verletnbody.charges import Coulomb
+from verletnbody.crystals import Crystal, crystal
 from verletnbody.forces import External, Gravity, LennardJones, Pair
 from verletnbody.orbits import (
     GRAVITY,
@@ -12,12 +14,21 @@ from verletnbody.orbits import (
     solar_system,
     state_of,
 )
+from verletnbody.salts import SALTS, TosiFumi
 from verletnbody.simulation import Langevin, Simulation, Trajectory
+from verletnbody.units import BAR, BOLTZMANN, COULOMB, FEMTOSECOND
 
 __all__ = [
+    "BAR",
+    "BOLTZMANN",
+    "COULOMB",
+    "FEMTOSECOND",
     "GRAVITY",
     "LIGHT",
     "PLANETS",
+    "SALTS",
+    "Coulomb",
+    "Crystal",
     "External",
     "Gravity",
     "Langevin",
@@ -26,11 +37,13 @@ __all__ = [
     "Pair",
     "Simulation",
     "SolarSystem",
+    "TosiFumi",
     "Trajectory",
+    "crystal",
     "mean_square_displacement",
     "orbit_of",
     "radial_distribution",
     "solar_system",
     "state_of",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

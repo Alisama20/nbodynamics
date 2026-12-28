@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from verletnbody import mean_square_displacement, radial_distribution
+from verletnbody import crystal, mean_square_displacement, radial_distribution
 
 
 @pytest.mark.parametrize("ndim", [1, 2, 3])
@@ -37,3 +37,16 @@ def test_displacement_against_the_definition():
 def test_displacement_needs_three_axes():
     with pytest.raises(ValueError, match="three axes"):
         mean_square_displacement(np.zeros((4, 3)))
+
+
+def test_density_of_one_kind_around_another():
+    salt = crystal("rock salt", 4, 2.0)
+    plus, minus = salt.positions[salt.kinds == 0], salt.positions[salt.kinds == 1]
+    # Six neighbours at a distance of 1, and eight at sqrt(3).
+    r, density = radial_distribution(plus, salt.box, bins=40, reach=2.0, others=minus)
+    shells = density * 4 / 3 * np.pi * np.diff((np.append(r - 0.025, 2.0)) ** 3) * len(minus) / 8**3
+    assert shells[(r > 0.9) & (r < 1.1)].sum() == pytest.approx(6)
+    assert shells[(r > 1.6) & (r < 1.8)].sum() == pytest.approx(8)
+    assert shells.sum() == pytest.approx(14)
+    with pytest.raises(ValueError, match="must have 2 frames, got 1"):
+        radial_distribution(np.stack([plus, plus]), salt.box, others=minus[None])

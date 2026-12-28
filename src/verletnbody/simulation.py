@@ -11,7 +11,7 @@ from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from verletnbody.forces import Array, Force, Result
+from verletnbody.forces import Array, Force, Neighbours, Result, add_forces
 
 __all__ = ["Langevin", "Simulation", "Trajectory"]
 
@@ -83,6 +83,15 @@ class Trajectory:
     virial: Array
     masses: Array
     box: Array | None
+
+    @property
+    def relative(self) -> Array:
+        """Positions from the centre of mass, as if it started at the origin and did not move.
+
+        A heat bath also pushes the whole system. Use them to measure the diffusion.
+        """
+        centre = np.einsum("p,fpk->fk", self.masses, self.positions) / self.masses.sum()
+        return np.asarray(self.positions - centre[:, None])
 
     @property
     def kinetic(self) -> Array:
@@ -215,6 +224,7 @@ class Simulation:
         self.bath = bath
         self.time = 0.0
         self._random = np.random.default_rng(seed)
+        self._neighbours = Neighbours()
         self._now = self._evaluate()
         if not np.isfinite(self._now.energy):
             raise ValueError("two particles are at the same point")
@@ -301,15 +311,8 @@ class Simulation:
         return np.asarray(np.cbrt(np.bincount(group, radii**3, count)))
 
     def _evaluate(self) -> Result:
-        total = np.zeros_like(self.positions)
-        energy = virial = 0.0
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-            for force in self.forces:
-                result = force.evaluate(self.positions, self.masses, self.box)
-                total += result.forces
-                energy += result.energy
-                virial += result.virial
-        return Result(total, energy, virial)
+            return add_forces(self.forces, self._neighbours, self.positions, self.masses, self.box)
 
     def _kick(self, time: float) -> None:
         self.velocities += time * self._now.forces / self.masses[:, None]
