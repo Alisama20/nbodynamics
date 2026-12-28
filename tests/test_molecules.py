@@ -2,14 +2,18 @@ import numpy as np
 import pytest
 
 from verletnbody import (
+    BOLTZMANN,
+    FEMTOSECOND,
     Angles,
     Bonds,
     Coulomb,
     External,
     Langevin,
     LennardJones,
+    Molecule,
     Simulation,
     Torsions,
+    liquid,
 )
 
 rng = np.random.default_rng(5)
@@ -160,3 +164,85 @@ def test_wrong_molecules():
     fast = Simulation(x, x[:, ::-1] * 1e3, 1.0, [], rigid=[[0, 1], [1, 2]])
     with pytest.raises(FloatingPointError, match="shorter step"):
         fast.run(1.0, 5)
+
+
+def test_water_has_the_density_and_the_shape_of_the_model():
+    water = liquid({"SPC/E": 30}, density=0.9, seed=2)
+    assert water.masses.sum() / np.prod(water.box) == pytest.approx(0.9 * 0.602214076)
+    assert water.charges.sum() == pytest.approx(0)
+    assert list(water.atoms[:3]) == ["O", "H", "H"]
+    np.testing.assert_array_equal(water.molecules, np.repeat(np.arange(30), 3))
+    distance = lengths(water.positions, water.rigid).reshape(-1, 3)
+    # The distance between both hydrogens comes from the angle, 109.47 degrees.
+    np.testing.assert_allclose(distance, [[1, 1, 1.63298]] * 30, rtol=1e-5)
+    # Two atoms of different molecules are not on top of each other.
+    apart = water.positions[:, None] - water.positions
+    apart -= water.box * np.rint(apart / water.box)
+    other = water.molecules[:, None] != water.molecules
+    assert np.linalg.norm(apart, axis=2)[other].min() > 1.3
+
+
+def test_energy_of_two_molecules_of_water():
+    water = liquid({"TIP3P": 2}, density=0.01, seed=1)
+    x, q = water.positions, water.charges
+    x[3:] += x[0] - x[3] + [2.7, 0.8, 0.3]
+    r = np.linalg.norm(x[:3, None] - x[None, 3:], axis=2)
+    ratio = (3.1507 / np.array([r[0, 0], water.forces[0].cutoff])) ** 6
+    # Lennard-Jones is moved so that it is zero at the cutoff.
+    near, end = 4 * 0.1521 * 4.184 / 96.48533212 * (ratio**2 - ratio)
+    exact = 14.3996454784 * np.sum(np.outer(q[:3], q[3:]) / r) + near - end
+    result = [force.evaluate(x, water.masses, None).energy for force in water.forces]
+    assert sum(result) == pytest.approx(exact, rel=1e-9)
+
+
+def test_mixture_with_bonds_angles_and_torsions():
+    salt = liquid({"nitrate": 4, "sodium": 3, "potassium": 1}, density=1.7, seed=3)
+    assert salt.charges.sum() == pytest.approx(0)
+    assert sorted(set(salt.atoms)) == ["K", "N", "Na", "O"]
+    assert len(salt.rigid) == 0
+    bonds, angles, torsions = salt.forces[2:]
+    assert [len(force.particles) for force in (bonds, angles, torsions)] == [12, 12, 4]
+    fluid = Simulation(
+        salt.positions,
+        0 * salt.positions,
+        salt.masses,
+        salt.forces,
+        box=salt.box,
+        rigid=salt.rigid,
+        bath=Langevin(700 * BOLTZMANN, friction=0.5),
+        seed=1,
+    )
+    fluid.run(FEMTOSECOND, 300, 300)
+    fluid.bath = None
+    run = fluid.run(FEMTOSECOND, 200, 10)
+    assert np.ptp(run.energy) < 0.01 * run.kinetic.mean()
+    # A nitrate stays almost flat.
+    parts = run.positions[-1, :16].reshape(4, 4, 3)
+    sides = parts[:, 1:] - parts[:, :1]
+    height = np.abs(np.linalg.det(sides)) / np.prod(np.linalg.norm(sides, axis=2), axis=1)
+    assert height.max() < 0.4
+
+
+def test_own_molecule():
+    # Two torsions with a different number of terms, and no charges.
+    chain = np.array([[1.0, 1, 0], [0, 0, 0], [0, 0, 1.5], [1, -1, 1.5]])
+    names, ones = ["C"] * 4, [1.0] * 4
+    none = [0.0] * 4
+    torsions = [(0, 1, 2, 3, [1.0, 2.0]), (3, 2, 1, 0, [0.0, 0.0, 3.0])]
+    butane = Molecule(names, chain, ones, none, [0.01] * 4, [3.9] * 4, torsions=torsions)
+    box = liquid({butane: 2}, density=0.2, seed=1)
+    assert len(box.forces) == 2
+    np.testing.assert_allclose(box.forces[1].terms, [[1, 2, 0], [0, 0, 3]] * 2)
+
+
+def test_wrong_liquids():
+    with pytest.raises(ValueError, match=r"SPC/E.*got 'wine'"):
+        liquid({"wine": 3}, 1.0)
+    with pytest.raises(ValueError, match="zero or more"):
+        liquid({"SPC/E": -1}, 1.0)
+    with pytest.raises(ValueError, match="some molecules"):
+        liquid({"SPC/E": 0}, 1.0)
+    with pytest.raises(ValueError, match="positions must have shape"):
+        Molecule(["O"], [0.0, 0, 0], [1.0], [0.0], [0.0], [0.0])
+    with pytest.raises(ValueError, match="charges must have 1 values"):
+        Molecule(["O"], [[0.0, 0, 0]], [1.0], [0.0, 1.0], [0.0], [0.0])

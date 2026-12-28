@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from itertools import combinations
 from typing import NamedTuple
 
@@ -25,7 +25,7 @@ _KCAL = 4.184 * _KJ
 _GRAM = 0.602214076  # one g/cm^3 in atomic masses per Å^3
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Molecule:
     """Atoms of a molecule or an ion, and the forces between them.
 
@@ -62,7 +62,7 @@ class Molecule:
     rigid: Sequence[tuple[int, int]] = ()
     bonds: Sequence[tuple[int, int, float, float]] = ()
     angles: Sequence[tuple[int, int, int, float, float]] = ()
-    torsions: Sequence[tuple[int, int, int, int, Sequence[float]]] = field(default=())
+    torsions: Sequence[tuple[int, int, int, int, Sequence[float]]] = ()
 
     def __post_init__(self) -> None:
         count = len(self.atoms)
