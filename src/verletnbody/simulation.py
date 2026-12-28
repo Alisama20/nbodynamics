@@ -12,6 +12,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from verletnbody.forces import Array, Force, Neighbours, Result, add_forces
+from verletnbody.rigid import Rigid
 
 __all__ = ["Langevin", "Simulation", "Trajectory"]
 
@@ -74,6 +75,8 @@ class Trajectory:
         Potential energy, and the sum of distance times force of the pairs.
     masses, box
         As in :class:`Simulation`.
+    rigid
+        Number of rigid distances.
     """
 
     times: Array
@@ -83,6 +86,7 @@ class Trajectory:
     virial: Array
     masses: Array
     box: Array | None
+    rigid: int = 0
 
     @property
     def relative(self) -> Array:
@@ -125,13 +129,15 @@ class Trajectory:
     def temperature(self) -> Array:
         """Temperature of each frame, in units of energy.
 
-        In a periodic box the total momentum is taken out, with its degrees of freedom.
+        In a periodic box the total momentum is taken out, with its degrees of freedom. Each
+        rigid distance also takes out one.
         """
         _, count, ndim = self.positions.shape
+        free = count * ndim - self.rigid
         if self.box is None:
-            return np.asarray(2 * self.kinetic / (count * ndim))
+            return np.asarray(2 * self.kinetic / free)
         drift = np.einsum("fk,fk->f", self.momentum, self.momentum) / (2 * self.masses.sum())
-        return np.asarray(2 * (self.kinetic - drift) / (max(count - 1, 1) * ndim))
+        return np.asarray(2 * (self.kinetic - drift) / max(free - ndim, 1))
 
     @property
     def pressure(self) -> Array:
@@ -140,7 +146,8 @@ class Trajectory:
             raise ValueError("the pressure needs a periodic box")
         _, count, ndim = self.positions.shape
         volume = np.prod(self.box)
-        return np.asarray((count * self.temperature + self.virial / ndim) / volume)
+        free = count - self.rigid / ndim
+        return np.asarray((free * self.temperature + self.virial / ndim) / volume)
 
 
 class Simulation:
@@ -160,6 +167,9 @@ class Simulation:
         :class:`Pair` or :class:`External`.
     box
         Length of a periodic box: one number, or one per axis. None is an open space.
+    rigid
+        Pairs of particles whose distance does not change, with one row per pair, such as the
+        atoms of a molecule of water. The step can then be longer.
     order
         Order of the integrator: 2, 4, 6 or 8. They compute the forces 1, 5, 9 and 17 times
         per step.
@@ -195,6 +205,7 @@ class Simulation:
         forces: Force | Sequence[Force],
         *,
         box: ArrayLike | None = None,
+        rigid: ArrayLike | None = None,
         order: int = 2,
         bath: Langevin | None = None,
         seed: int | None = None,
@@ -224,7 +235,10 @@ class Simulation:
         self.bath = bath
         self.time = 0.0
         self._random = np.random.default_rng(seed)
-        self._neighbours = Neighbours()
+        self._neighbours: dict[bytes, Neighbours] = {}
+        self._rigid: Rigid | None = None
+        if rigid is not None and np.size(rigid):
+            self._rigid = Rigid(rigid, self.positions, self.masses, self.box)
         self._now = self._evaluate()
         if not np.isfinite(self._now.energy):
             raise ValueError("two particles are at the same point")
@@ -259,6 +273,7 @@ class Simulation:
         shape = (frames, *self.positions.shape)
         positions, velocities = np.empty(shape), np.empty(shape)
         times, potential, virial = np.empty((3, frames))
+        self._straighten()
         for index in range(steps + 1):
             if index:
                 self._advance(step)
@@ -267,9 +282,52 @@ class Simulation:
                 times[frame] = self.time
                 positions[frame], velocities[frame] = self.positions, self.velocities
                 potential[frame], virial[frame] = self._now.energy, self._now.virial
+                if self._rigid is not None:
+                    virial[frame] += self._rigid.virial(
+                        self.positions, self.velocities, self._now.forces
+                    )
+        rigid = 0 if self._rigid is None else len(self._rigid)
         return Trajectory(
-            times, positions, velocities, potential, virial, self.masses.copy(), self.box
+            times, positions, velocities, potential, virial, self.masses.copy(), self.box, rigid
         )
+
+    def relax(self, steps: int = 200, reach: float = 0.1) -> float:
+        """Move the particles downhill, to take out large forces before a simulation.
+
+        The velocities do not change.
+
+        Parameters
+        ----------
+        steps
+            Largest number of steps. It stops before if they become very short.
+        reach
+            Distance that the particle with the largest force moves in the first step.
+
+        Returns
+        -------
+        float
+            The potential energy.
+        """
+        shortest = 1e-6 * reach
+        for _ in range(steps):
+            largest = np.sqrt(np.einsum("pk,pk->p", self._now.forces, self._now.forces).max())
+            if largest == 0 or reach < shortest:
+                break
+            before, last = self.positions, self._now
+            self.positions = before + reach / largest * last.forces
+            try:
+                if self._rigid is not None:
+                    self._rigid.move(before, self.positions)
+                self._now = self._evaluate()
+                better = self._now.energy < last.energy
+            except FloatingPointError:
+                better = False
+            if better:
+                reach *= 1.2
+            else:
+                self.positions, self._now = before, last
+                reach *= 0.2
+        return self._now.energy
 
     def merge(self, radii: ArrayLike) -> Array:
         """Join the particles that touch. The total mass and momentum do not change.
@@ -288,8 +346,10 @@ class Simulation:
             not change.
         """
         radii = np.array(np.broadcast_to(radii, len(self.masses)), dtype=np.float64)
-        if self.box is not None:
-            raise ValueError("the particles of a periodic box cannot be joined")
+        if self.box is not None or self._rigid is not None:
+            raise ValueError(
+                "the particles of a periodic box, or with rigid distances, cannot be joined"
+            )
         tree = cKDTree(self.positions)
         i, j = tree.query_pairs(2 * float(radii.max()), output_type="ndarray").T
         distance = np.linalg.norm(self.positions[i] - self.positions[j], axis=1)
@@ -317,20 +377,37 @@ class Simulation:
     def _kick(self, time: float) -> None:
         self.velocities += time * self._now.forces / self.masses[:, None]
 
+    def _drift(self, time: float) -> None:
+        before = self.positions
+        self.positions = before + time * self.velocities
+        if self._rigid is not None:
+            self._rigid.move(before, self.positions)
+            self.velocities = (self.positions - before) / time
+
+    def _straighten(self) -> None:
+        """Take out the part of the velocities that changes the rigid distances."""
+        if self._rigid is not None:
+            self._rigid.project(self.positions, self.velocities)
+
     def _advance(self, step: float) -> None:
         for fraction in _FRACTIONS[self.order]:
             part = fraction * step
             self._kick(part / 2)
             if self.bath is None:
-                self.positions = self.positions + part * self.velocities
+                self._drift(part)
             else:
-                self.positions = self.positions + part / 2 * self.velocities
+                # With rigid distances, it is the method of Leimkuhler and Matthews (2016).
+                self._straighten()
+                self._drift(part / 2)
+                self._straighten()
                 self._exchange_heat(self.bath, part)
-                self.positions = self.positions + part / 2 * self.velocities
+                self._straighten()
+                self._drift(part / 2)
             self._now = self._evaluate()
             if not np.isfinite(self._now.energy):
                 raise FloatingPointError("the simulation is not stable: use a shorter step")
             self._kick(part / 2)
+            self._straighten()
         self.time += step
 
     def _exchange_heat(self, bath: Langevin, time: float) -> None:
