@@ -1,7 +1,7 @@
 """Molten nitrates and solar salt, against measurements.
 
 1. The density without pressure of NaNO3, KNO3 and solar salt.
-2. The conductivity of NaNO3 and KNO3.
+2. The diffusion of their ions at 673 K, and the conductivity.
 
 The potential is the one of Anagnostopoulos, Alexiadis and Ding (2019). It takes some 90 minutes
 on 14 cores. The results are saved in ``solar_salt.json``.
@@ -86,17 +86,25 @@ def pressure(case):
     return (run.pressure.mean() + beyond) / BAR
 
 
-def conductivity(case):
-    """Conductivity (S / cm) from the motion of the charges in 60 ps, without a bath."""
+def motion(case):
+    """Conductivity (S / cm) and diffusion (1e-5 cm^2 / s) of the ions, in 60 ps without a bath."""
     fluid, salt = melt(*case)
     fluid.bath = None
     run = fluid.run(STEP, 60000, 20)
+    time = (run.times - run.times[0]) / FEMTOSECOND / 1000  # ps
+    line = (time > 1) & (time < 5)
+
+    def slope(points):
+        return np.polyfit(time[line], mean_square_displacement(points)[line], 1)[
+            0
+        ]  # angstrom^2 / ps
+
     dipole = np.einsum("p,fpk->fk", salt.charges, run.relative)[:, None]
-    time = run.times / FEMTOSECOND / 1000  # ps
-    line = (time - time[0] > 1) & (time - time[0] < 5)
-    moved = mean_square_displacement(dipole)
-    slope = np.polyfit(run.times[line], moved[line], 1)[0]
-    return slope / (6 * np.prod(salt.box) * run.temperature.mean()) * SIEMENS
+    current = slope(dipole) / (1000 * FEMTOSECOND)
+    conductivity = current / (6 * np.prod(salt.box) * run.temperature.mean()) * SIEMENS
+    nitrate = slope(run.relative[:, salt.atoms == "N"]) / 6 * 10
+    metal = slope(run.relative[:, np.isin(salt.atoms, ["Na", "K"])]) / 6 * 10
+    return conductivity, nitrate, metal
 
 
 def draw(densities):
@@ -119,30 +127,38 @@ def draw(densities):
     fig.savefig(IMAGES / "nitrates.png", dpi=150)
 
 
-def main():
-    results = {"density": [], "conductivity": []}
+def main(parts=("density", "motion")):
+    results = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
     with ProcessPoolExecutor(min(REPLICAS, max(1, os.cpu_count() - 2))) as pool:
-        cases = {
-            state: [(*state, guess * (0.98 + 0.02 * (k % 3)), k) for k in range(9)]
-            for state, guess in GUESS.items()
-        }
-        jobs = {state: [pool.submit(pressure, case) for case in cases[state]] for state in cases}
-        for state in GUESS:
-            pressures = [job.result() for job in jobs[state]]
-            curve, spread = np.polyfit(pressures, [case[2] for case in cases[state]], 1, cov=True)
-            line = [*state, curve[1], spread[1, 1] ** 0.5, measured_density(*state)]
-            results["density"].append(line)
-            print("{} at {} K: density {:.3f} +- {:.3f} g / cm^3, measured {:.3f}".format(*line))
-        for salt, temperature, density, *_ in results["density"][:2]:
-            values = list(
-                pool.map(conductivity, [(salt, temperature, density, k) for k in range(REPLICAS)])
-            )
-            error = np.std(values, ddof=1) / REPLICAS**0.5
-            known = measured_conductivity(salt, temperature)
-            line = [salt, temperature, np.mean(values), error, known]
-            results["conductivity"].append(line)
-            print("{} at {} K: conductivity {:.2f} +- {:.2f} S / cm, measured {:.2f}".format(*line))
-    RESULTS.write_text(json.dumps(results))
+        if "density" in parts:
+            results["density"] = []
+            cases = {
+                state: [(*state, guess * (0.98 + 0.02 * (k % 3)), k) for k in range(9)]
+                for state, guess in GUESS.items()
+            }
+            jobs = {state: [pool.submit(pressure, one) for one in cases[state]] for state in cases}
+            for state in GUESS:
+                pressures = [job.result() for job in jobs[state]]
+                densities = [case[2] for case in cases[state]]
+                curve, spread = np.polyfit(pressures, densities, 1, cov=True)
+                line = [*state, curve[1], spread[1, 1] ** 0.5, measured_density(*state)]
+                results["density"].append(line)
+                print("{} at {} K: {:.3f} +- {:.3f} g / cm^3, measured {:.3f}".format(*line))
+            RESULTS.write_text(json.dumps(results))
+        if "motion" in parts:
+            results["motion"] = {}
+            for salt, temperature, density, *_ in results["density"]:
+                if temperature != 673:
+                    continue
+                cases = [(salt, temperature, density, k) for k in range(REPLICAS)]
+                values = np.array(list(pool.map(motion, cases)))
+                errors = values.std(axis=0, ddof=1) / REPLICAS**0.5
+                results["motion"][salt] = np.stack([values.mean(axis=0), errors], axis=1).tolist()
+                print(salt, "at 673 K: conductivity, and diffusion of the nitrate and the metal")
+                print(results["motion"][salt], flush=True)
+                if salt != "solar salt":
+                    print(f"  measured conductivity {measured_conductivity(salt, 673):.2f}")
+            RESULTS.write_text(json.dumps(results))
     draw(results["density"])
 
 
