@@ -59,6 +59,35 @@ gives the right angle in each period [3],
 
 It is not the whole effect. The period has a relative error of the order of $`GM/(c^2a)`$, some 2e-7 for Mercury.
 
+## Gravity of many bodies
+
+With `tolerance`, the bodies that are far away act in groups (Dehnen [11, 12]). The bodies are divided in two halves along the longest side, and then again, until the groups have 10 bodies or less. Two groups are far away if
+
+```math
+\frac{R_A}{\theta_A} + \frac{R_B}{\theta_B} \lt |\mathbf{r}_A - \mathbf{r}_B|,
+```
+
+with $`R`$ the radius of a group around its centre of mass. The gravity between them is then a Taylor series of order 4 to 6 on both sides. The bodies of near groups are added one by one. Both sides use the same numbers, so the total momentum does not change. The time grows almost as the number of bodies.
+
+**Parameters.** The opening $`\theta`$ is larger for the light groups, as in [11]. The user gives only the tolerance. The program adds the exact force on 200 bodies, compares, and changes $`\theta`$ until the error is between 1/4 and 3/4 of the tolerance. It repeats this every 200 times. The error is the root mean square over the one of the force, per unit of mass. The bodies far outside, where the force is small, have a larger error than the others in proportion.
+
+<img width="430" alt="Time of the forces against the number of bodies: with all the pairs it grows as the square, and with a tolerance almost as a straight line" src="images/tree.png">
+
+| Bodies | All the pairs | Tolerance 1e-2 | 1e-3 | 1e-4 |
+|---|---|---|---|---|
+| 3,000 | 0.07 s | 0.09 s | 0.11 s | 0.16 s |
+| 30,000 | 8.9 s | 0.56 s | 1.5 s | 3.2 s |
+| 300,000 | 15 minutes (extrapolated) | 3.8 s | 8.4 s | 27 s |
+
+These are for a cluster with a dense centre. A disc is some 4 times faster.
+
+**Two exact solutions**, with 20,000 bodies ([`gravity.py`](../benchmarks/gravity.py)). A cold and uniform sphere falls on itself in a time $`\pi\sqrt{R^3/8GM}`$, and its radius follows a cycloid. A sphere of Plummer in equilibrium stays as it is: after 20 units of time, the radius with half of the mass changes by 1 %.
+
+| Time, over the one of the collapse | 0.2 | 0.4 | 0.6 | 0.8 | 0.9 |
+|---|---|---|---|---|---|
+| Radius | 0.975 | 0.898 | 0.759 | 0.530 | 0.357 |
+| Exact | 0.975 | 0.898 | 0.758 | 0.528 | 0.351 |
+
 ## Charges
 
 The energy of two charges, $`k\,q_iq_j/r`$, falls so slowly that the sum over the images of a periodic box depends on the order of the terms. Ewald [7] put around each charge a cloud with the shape of a Gaussian and the opposite sign, and then took the clouds out. The energy is
@@ -153,3 +182,5 @@ The rest is relativity, the asteroids and the Moon.
 8. U. Essmann, L. Perera, M. L. Berkowitz, T. Darden, H. Lee and L. G. Pedersen, *A smooth particle mesh Ewald method*, J. Chem. Phys. **103**, 8577 (1995).
 9. F. G. Fumi and M. P. Tosi, *Ionic sizes and Born repulsive parameters in the NaCl-type alkali halides*, J. Phys. Chem. Solids **25**, 31 and 45 (1964).
 10. J. L. Aragones, E. Sanz, C. Valeriani and C. Vega, *Calculation of the melting point of alkali halides by means of computer simulations*, J. Chem. Phys. **137**, 104507 (2012).
+11. W. Dehnen, *A hierarchical O(N) force calculation algorithm*, J. Comput. Phys. **179**, 27 (2002).
+12. W. Dehnen, *A fast multipole method for stellar dynamics*, Comput. Astrophys. Cosmol. **1**, 1 (2014).

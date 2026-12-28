@@ -2,6 +2,14 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `Gravity(tolerance=...)`: the bodies that are far away act in groups, with a tree of cells (#6). The time grows almost as the number of bodies, and the error is measured and kept below the tolerance.
+- Benchmark of gravity: time, error, the collapse of a sphere and a cluster in equilibrium.
+- Example: two galaxies that meet.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added
