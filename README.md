@@ -17,6 +17,7 @@ m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
 - **Symplectic integrators** of order 2, 4, 6 and 8. The error of the energy stays bounded in long simulations.
 - **Molecular dynamics:** periodic boxes, crystals, a heat bath, temperature, pressure, radial distribution, diffusion and conductivity.
 - **Molten salts:** 16 alkali halides, ready to use, with the potential of Tosi and Fumi.
+- **Gravity of many bodies:** 30,000 bodies take 0.6 s and not 9 s, with the error that you ask for.
 - **Orbits:** the Solar System from the ephemeris of the Jet Propulsion Laboratory, orbital elements, the advance of the perihelion in general relativity, and bodies that collide and join.
 
 It only needs NumPy and SciPy. The tests and the [benchmarks](#comparison-with-published-values) compare it with closed forms, with measurements, with the ephemeris of the planets and with the reference data of the NIST.
@@ -81,6 +82,15 @@ run = salt.run(step=4 * FEMTOSECOND, steps=2000, every=10)
 
 `Coulomb` works in a periodic box, where it adds all the images, and also in empty space. Its only parameter is the tolerance: with the default, the error of the forces is 1 part in 10,000.
 
+For many bodies, give `Gravity` a tolerance too. The ones that are far away then act in groups, and the error of the forces is the one that you ask for:
+
+```python
+rng = np.random.default_rng(1)
+x = rng.standard_normal((10_000, 3))
+stars = Simulation(x, 0 * x, 1e-4, Gravity(softening=0.05, tolerance=1e-2))
+run = stars.run(step=0.02, steps=10)
+```
+
 The force can be any function of the distance. It returns the energy and the force of each pair, which is positive if they repel each other. Here, a molecule of two atoms joined by a spring:
 
 ```python
@@ -120,6 +130,10 @@ With `kinds`, the function also gets the kind of both particles, for a mixture. 
 **Three bodies in a figure of eight** ([`figure_of_eight.py`](examples/figure_of_eight.py)), and the error of each integrator on that orbit:
 
 <img width="330" alt="Three bodies that follow each other along a figure of eight" src="docs/images/figure_of_eight.gif"> <img width="400" alt="Error of the energy with the number of forces computed, for the orders 2, 4, 6 and 8" src="docs/images/orders.png">
+
+**Two galaxies that meet** ([`galaxies.py`](examples/galaxies.py)). The tide makes a bridge between them and two long tails, as in the [Antennae](https://en.wikipedia.org/wiki/Antennae_Galaxies), and they start to join. They are 10,400 bodies, with the halos of dark matter, which are not drawn.
+
+<img width="368" alt="Two discs of stars pass close to each other, pull out long tails and fall back on each other" src="docs/images/galaxies.gif">
 
 **The growth of planets** ([`planets.py`](examples/planets.py)). A thousand bodies around the Sun attract each other, collide and join until six planets and some small bodies are left:
 
@@ -163,7 +177,7 @@ The black lines are two standard errors. The conductivity of the four salts agre
 ## Limits
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
-- Gravity adds all the pairs: a step takes 20 ms with 1500 bodies. A step of a liquid with 864 atoms takes 3 ms, and one of a salt with 4000 ions, 70 ms. Programs such as LAMMPS or OpenMM are much faster for large systems.
+- It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 3 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
 - There are no molecules with fixed bonds or angles yet, and the pressure cannot be fixed.
 - The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.

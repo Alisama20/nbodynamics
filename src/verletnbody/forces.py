@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.spatial import cKDTree
 
-__all__ = ["External", "Gravity", "LennardJones", "Pair"]
+__all__ = ["External", "LennardJones", "Pair"]
 
 Array = NDArray[np.float64]
 Indices = NDArray[np.intp]
@@ -115,26 +115,34 @@ class Pairwise(Force):
         """Compute the forces, the potential energy and the virial."""
         return add_forces([self], self._neighbours, positions, masses, box)
 
-    def _add_all(self, positions: Array, masses: Array) -> Result:
+    def add_all(self, positions: Array, masses: Array) -> Result:
         """Add all the pairs, by blocks of rows that fit in the cache."""
-        count, ndim = positions.shape
+        count = len(positions)
         everyone = np.arange(count)
+        rows = max(1, 2**14 // count)
         forces = np.empty_like(positions)
         energy = virial = 0.0
-        rows = max(1, 2**14 // count)
         for start in range(0, count, rows):
             block = everyone[start : start + rows]
-            separation = [positions[block, k, None] - positions[:, k] for k in range(ndim)]
-            squares = np.sum([column * column for column in separation], axis=0)
-            itself = block - start, block
-            squares[itself] = 1.0
-            values, strength = self.profile(squares, block[:, None], everyone, masses)
-            values[itself] = strength[itself] = 0.0
-            for k, column in enumerate(separation):
-                forces[block, k] = np.einsum("ij,ij->i", strength, column)
-            energy += float(np.sum(values)) / 2
-            virial += float(np.sum(strength * squares)) / 2
+            part = self.add_rows(positions, masses, block)
+            forces[block] = part.forces
+            energy += part.energy / 2
+            virial += part.virial / 2
         return Result(forces, energy, virial)
+
+    def add_rows(self, positions: Array, masses: Array, block: Indices) -> Result:
+        """Add the forces of all the particles on some of them."""
+        everyone = np.arange(len(positions))
+        separation = [column[block, None] - column for column in positions.T]
+        squares = np.sum([column * column for column in separation], axis=0)
+        itself = np.arange(len(block)), block
+        squares[itself] = 1.0
+        values, strength = self.profile(squares, block[:, None], everyone, masses)
+        values[itself] = strength[itself] = 0.0
+        forces = np.stack(
+            [np.einsum("ij,ij->i", strength, column) for column in separation], axis=1
+        )
+        return Result(forces, float(np.sum(values)), float(np.sum(strength * squares)))
 
 
 def add_forces(
@@ -160,7 +168,7 @@ def add_forces(
         if np.isfinite(reach):
             near.append((force, reach))
         else:
-            parts.append(force._add_all(positions, masses))
+            parts.append(force.add_all(positions, masses))
     if near:
         parts.append(_add_near(near, neighbours, positions, masses, box))
     total, energy, virial = np.zeros_like(positions), 0.0, 0.0
@@ -205,50 +213,6 @@ def _add_near(
         push = strength * column.take(near)
         total[:, k] = np.bincount(i, push, count) - np.bincount(j, push, count)
     return Result(total, energy, float(strength @ squares))
-
-
-class Gravity(Pairwise):
-    r"""Newtonian gravity, :math:`V = -G m_i m_j / \sqrt{r^2 + b^2}`.
-
-    Parameters
-    ----------
-    constant
-        Constant :math:`G` in the units of the simulation. :data:`verletnbody.GRAVITY` is
-        the one for astronomical units, days and solar masses.
-    softening
-        Length :math:`b`. It avoids the very strong forces between two particles that pass
-        close to each other, when they stand for many bodies.
-    light
-        Speed of light, to include the main effect of general relativity on an orbit: the
-        advance of its closest point. It adds
-        :math:`-3 G^2 m_i m_j (m_i + m_j) / (c r)^2` to the energy (Nobili and Roxburgh,
-        1986). The orbit turns as it should, but the time to go around it has an error of
-        the same size as the effect. :data:`verletnbody.LIGHT` is the value in astronomical
-        units per day.
-    """
-
-    def __init__(
-        self, constant: float = 1.0, softening: float = 0.0, light: float = np.inf
-    ) -> None:
-        super().__init__()
-        self.constant = float(constant)
-        self.softening = float(softening)
-        self.light = float(light)
-
-    def profile(
-        self, squares: Array, first: Indices, second: Indices, masses: Array
-    ) -> tuple[Array, Array]:
-        """Energy, and force over distance, of some pairs."""
-        squares = squares + self.softening**2
-        one, other = masses[first], masses[second]
-        energy = -self.constant * one * other / np.sqrt(squares)
-        strength = energy / squares
-        if np.isfinite(self.light):
-            scale = 3 * (self.constant / self.light) ** 2
-            extra = -scale * one * other * (one + other) / squares
-            energy += extra
-            strength += 2 * extra / squares
-        return energy, strength
 
 
 class Shifted(Pairwise):

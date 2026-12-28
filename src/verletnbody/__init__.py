@@ -3,7 +3,8 @@
 from verletnbody.analysis import mean_square_displacement, radial_distribution
 from verletnbody.charges import Coulomb
 from verletnbody.crystals import Crystal, crystal
-from verletnbody.forces import External, Gravity, LennardJones, Pair
+from verletnbody.forces import External, LennardJones, Pair
+from verletnbody.gravity import Gravity
 from verletnbody.orbits import (
     GRAVITY,
     LIGHT,
