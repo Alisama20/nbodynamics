@@ -249,3 +249,13 @@ def test_wrong_liquids():
         Molecule(["O"], [0.0, 0, 0], [1.0], [0.0], [0.0], [0.0])
     with pytest.raises(ValueError, match="charges must have 1 values"):
         Molecule(["O"], [[0.0, 0, 0]], [1.0], [0.0, 1.0], [0.0], [0.0])
+
+
+def test_a_spring_looks_colder():
+    # The velocities at the end of a step lose (step * frequency)**2 / 4 of the energy. With one
+    # over the frequency as the step, the motion is the same after 6 steps.
+    step = 0.5**0.5
+    start = [[0.0, 0.0, 0.0], [1.3, 0.0, 0.0]]
+    pair = Simulation(start, np.zeros((2, 3)), np.ones(2), [Bonds([(0, 1)], 1.0, 1.0)])
+    run = pair.run(step, 5)
+    assert run.kinetic.mean() == pytest.approx(0.75 * run.potential.mean(), rel=1e-12)

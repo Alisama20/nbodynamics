@@ -157,9 +157,18 @@ Each fixed distance takes out one degree of freedom from the temperature. The fo
 
 **Water at 298 K** and 0.997 g/cm³, with 216 molecules, 14 runs of 200 ps ([`water.py`](../benchmarks/water.py)). SPC/E [15] is rigid, and SPC/Fw [16] has springs:
 
-WATER_TABLE
+| | SPC/E | Published | SPC/Fw | Published | Measured |
+|---|---|---|---|---|---|
+| Diffusion (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 [19] | 2.37 ± 0.03 | 2.72 [19] | 2.30 [19] |
+| The same, with the temperature of [19] | | | HOTTER | 2.72 [19] | |
+| Dielectric constant | 74 ± 4 | 71.5 [20] | 78 ± 4 | | 78.4 |
+| First peak between two oxygens: height, and distance (Å) | 3.0 at 2.73 | | 3.2 at 2.73 | | 2.57 at 2.80 [23] |
 
 The diffusion is slower in a small periodic box. It has the correction of Yeh and Hummer [18], and the published one too.
+
+**The temperature of a spring.** Why is the diffusion of SPC/Fw 13 % below the published one? The velocities at the end of a step are not exact. In a spring of frequency $`\omega`$ they have only a part $`1 - h^2\omega^2/4`$ of the kinetic energy [22]. With a step of 1 fs, a bond with a period of 10 fs shows a temperature 10 % too low, and all the water shows 290 K when it is at 298 K. The positions are right, and also the bath of this library, because it does not look at the temperature. But the thermostat of [19] pushes until these velocities show 298 K, with the same step. Then the water is really at 307 K. At this temperature I get its diffusion.
+
+So with springs, `Trajectory.temperature` is a bit low, and the pressure too. The error is four times smaller with half the step.
 
 **Molten nitrates.** The potential of Anagnostopoulos et al. [21] for solar salt has charges, Lennard-Jones, and springs inside the nitrate. I looked for the density without pressure ([`solar_salt.py`](../benchmarks/solar_salt.py)):
 
@@ -217,3 +226,5 @@ The rest is relativity, the asteroids and the Moon.
 19. Z. A. Piskulich and W. H. Thompson, *Examining the role of different molecular interactions on activation energies and activation volumes in liquid water*, J. Chem. Theory Comput. **17**, 2659 (2021).
 20. O. Gereben and L. Pusztai, *On the accurate calculation of the dielectric constant from molecular dynamics simulations: the case of SPC/E and SWM4-DP water*, Chem. Phys. Lett. **507**, 80 (2011).
 21. A. Anagnostopoulos, A. Alexiadis and Y. Ding, *Molecular dynamics simulation of solar salt (NaNO3-KNO3) mixtures*, Sol. Energy Mater. Sol. Cells **200**, 109897 (2019).
+22. R. L. Davidchack, *Discretization errors in molecular dynamics simulations with deterministic and stochastic thermostats*, J. Comput. Phys. **229**, 9323 (2010).
+23. L. B. Skinner et al., *Benchmark oxygen-oxygen pair-distribution function of ambient water from x-ray diffraction measurements with a wide Q-range*, J. Chem. Phys. **138**, 074506 (2013).

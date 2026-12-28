@@ -2,8 +2,11 @@
 
 1. The energy, the diffusion and the dielectric constant.
 2. The density of oxygen atoms around another one.
+3. SPC/Fw once more, but with the temperature that the velocities show at 298 K. With a step of
+   1 fs the bonds show 268 K, so the water has to be at 307 K. This is what a thermostat does if
+   it uses these velocities.
 
-It takes some 2 hours on 14 cores.
+It takes some 3 hours on 14 cores.
 """
 
 import json
@@ -26,7 +29,8 @@ from verletnbody import (
 
 RESULTS = Path(__file__).with_suffix(".json")
 
-TEMPERATURE = 298.15
+# Model and temperature (K) of each case.
+CASES = {"SPC/E": ("SPC/E", 298.15), "SPC/Fw": ("SPC/Fw", 298.15), "hotter": ("SPC/Fw", 307.0)}
 DENSITY = 0.997
 MOLECULES = 216
 # Step (fs) of each model.
@@ -40,7 +44,8 @@ KJ = 96.48533212  # kJ / mol in one eV
 
 def simulate(case):
     """Energy, square of the dipole, diffusion and structure in 200 ps without a bath."""
-    model, seed = case
+    name, seed = case
+    model, temperature = CASES[name]
     os.environ["OMP_NUM_THREADS"] = "1"
     water = liquid({model: MOLECULES}, DENSITY, seed=seed)
     fluid = Simulation(
@@ -50,7 +55,7 @@ def simulate(case):
         water.forces,
         box=water.box,
         rigid=water.rigid,
-        bath=Langevin(TEMPERATURE * BOLTZMANN, friction=0.05),
+        bath=Langevin(temperature * BOLTZMANN, friction=0.05),
         seed=seed,
     )
     step, every = STEPS[model] * FEMTOSECOND, 100 // STEPS[model]
@@ -77,7 +82,7 @@ def simulate(case):
     diffusion = np.polyfit(time[fit], moved[fit], 1)[0] / 6 * 10  # 1e-5 cm^2 / s
     # In a periodic box the diffusion is slower. This is the correction of Yeh and Hummer (2004).
     drag = 6 * np.pi * VISCOSITY[model] * water.box[0] * 1e-10
-    diffusion += 1e9 * 2.837297 * 1.380649e-23 * TEMPERATURE / drag
+    diffusion += 1e9 * 2.837297 * 1.380649e-23 * temperature / drag
     return {
         "energy": (np.mean(energy) + tail) / MOLECULES * KJ,
         "temperature": np.mean(heat) / BOLTZMANN,
@@ -87,31 +92,32 @@ def simulate(case):
     }
 
 
-def dielectric(dipoles):
+def dielectric(dipoles, temperature):
     """Dielectric constant, from how much the total dipole changes."""
     volume = MOLECULES * 18.015 / (DENSITY * 0.602214076)
     square = np.mean(np.sum(np.square(dipoles), axis=-1))
-    return 1 + 4 * np.pi * COULOMB * square / (3 * volume * TEMPERATURE * BOLTZMANN)
+    return 1 + 4 * np.pi * COULOMB * square / (3 * volume * temperature * BOLTZMANN)
 
 
 def mean(values):
     return [float(np.mean(values)), float(np.std(values, ddof=1) / len(values) ** 0.5)]
 
 
-def main():
-    results = {}
+def main(names=tuple(CASES)):
+    results = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
     with ProcessPoolExecutor(min(REPLICAS, max(1, os.cpu_count() - 2))) as pool:
-        for model in STEPS:
-            runs = list(pool.map(simulate, [(model, seed) for seed in range(REPLICAS)]))
-            results[model] = {
-                name: mean([run[name] for run in runs])
-                for name in ("energy", "temperature", "diffusion")
+        for name in names:
+            runs = list(pool.map(simulate, [(name, seed) for seed in range(REPLICAS)]))
+            kelvin = CASES[name][1]
+            results[name] = {
+                key: mean([run[key] for run in runs])
+                for key in ("energy", "temperature", "diffusion")
             }
-            results[model]["dielectric"] = mean([dielectric(run["dipole"]) for run in runs])
-            results[model]["structure"] = np.mean(
+            results[name]["dielectric"] = mean([dielectric(run["dipole"], kelvin) for run in runs])
+            results[name]["structure"] = np.mean(
                 [run["structure"] for run in runs], axis=0
             ).tolist()
-            print(model, {k: v for k, v in results[model].items() if k != "structure"}, flush=True)
+            print(name, {k: v for k, v in results[name].items() if k != "structure"}, flush=True)
             RESULTS.write_text(json.dumps(results))
 
 

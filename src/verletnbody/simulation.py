@@ -131,6 +131,9 @@ class Trajectory:
 
         In a periodic box the total momentum is taken out, with its degrees of freedom. Each
         rigid distance also takes out one.
+
+        With springs it is a bit low, because the velocities at the end of a step miss a part
+        ``(step * frequency)**2 / 4`` of the energy. The heat bath does not use it.
         """
         _, count, ndim = self.positions.shape
         free = count * ndim - self.rigid

@@ -171,6 +171,8 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | Constant of Madelung of the rock salt | 1.7475645946 | 1.7475645946 | exact |
 | The same for a crystal of electrons (bcc) | -0.8959292557 | -0.8959292557 | exact |
 | Electric energy of 300 molecules of water, $`E/k_B`$ (10⁵ K) | -20.6179 | -20.6182 | simulation [1] |
+| Diffusion of water, SPC/E at 298 K (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 | simulation [7] |
+| Dielectric constant of the same water | 74 ± 4 | 71.5 | simulation [8] |
 | Side of the cube of 16 crystals | 0.4 to 1.7 % shorter | | measured [2] |
 | Density of molten NaCl at 1082 K (g/cm³) | 1.457 ± 0.003 | 1.465 | simulation [3] |
 | First peak of Na-Cl at 1550 K: distance (Å) and height | 2.55 and 3.45 | 2.6 and 3.5 | simulation [4] |
@@ -188,10 +190,13 @@ The black lines are two standard errors. The conductivity of the four salts agre
 4. F. Troni, D. Grassano, J. Narayan, B. Roux and S. Bonella, *Mass-zero constrained molecular dynamics for electrostatic interactions*, [J. Chem. Phys. **163** (2025)](https://doi.org/10.1063/5.0283356).
 5. G. J. Janz et al., *Molten salts: volume 1*, [NSRDS-NBS 15 (1968)](https://doi.org/10.6028/NBS.NSRDS.15).
 6. H. Wang et al., *Comparison of fixed charge and polarizable models for predicting the structural, thermodynamic, and transport properties of molten alkali chlorides*, [J. Chem. Phys. **153**, 214502 (2020)](https://doi.org/10.1063/5.0023225), figure 2.
+7. Z. A. Piskulich and W. H. Thompson, *Examining the role of different molecular interactions on activation energies and activation volumes in liquid water*, [J. Chem. Theory Comput. **17**, 2659 (2021)](https://doi.org/10.1021/acs.jctc.0c01217).
+8. O. Gereben and L. Pusztai, *On the accurate calculation of the dielectric constant from molecular dynamics simulations: the case of SPC/E and SWM4-DP water*, [Chem. Phys. Lett. **507**, 80 (2011)](https://doi.org/10.1016/j.cplett.2011.02.064).
 
 ## Choosing the step
 
 - With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs. For molecules, 2 fs with fixed distances and 1 fs or less with springs.
+- With springs, `temperature` is a bit low: it says 290 K in water at 298 K with a step of 1 fs. The bath is right. [Why](docs/method.md#molecules).
 - For orbits without close encounters, order 8 is the fastest if the error has to be below 1e-5.
 - If the energy of a simulation without a heat bath drifts, the step is too long.
 
