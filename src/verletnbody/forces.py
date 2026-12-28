@@ -24,6 +24,9 @@ class Result(NamedTuple):
     virial: float
 
 
+BLOCK = 2**13  # pairs of particles that are added at the same time
+
+
 class Force(ABC):
     """Something that pushes the particles."""
 
@@ -229,31 +232,38 @@ def _add_near(
     box: Array | None,
 ) -> Result:
     longest = max(reach for _, reach in forces)
-    i, j = neighbours.find(positions, box, longest)
-    count, ndim = positions.shape
-    # One coordinate at a time is faster than arrays with several columns.
-    separation = [positions[:, k].take(i) - positions[:, k].take(j) for k in range(ndim)]
-    if box is not None:
-        for column, length in zip(separation, box, strict=True):
-            column -= length * np.rint(column / length)
-    squares = np.sum([column * column for column in separation], axis=0)
-    near = np.flatnonzero(squares < longest**2)
-    i, j, squares = i.take(near), j.take(near), squares.take(near)
-    energy, strength = 0.0, np.zeros(len(squares))
-    for force, reach in forces:
-        if reach == longest:
-            values, push = force.profile(squares, i, j, masses)
-            strength += push
-        else:
-            part = np.flatnonzero(squares < reach**2)
-            values, push = force.profile(squares.take(part), i.take(part), j.take(part), masses)
-            strength[part] += push
-        energy += float(np.sum(values))
-    total = np.empty_like(positions)
-    for k, column in enumerate(separation):
-        push = strength * column.take(near)
-        total[:, k] = np.bincount(i, push, count) - np.bincount(j, push, count)
-    return Result(total, energy, float(strength @ squares))
+    first, second = neighbours.find(positions, box, longest)
+    count = len(positions)
+    # One coordinate at a time is faster than arrays with several columns, and also some pairs
+    # at a time, so that they fit in the cache.
+    columns = list(positions.T.copy())
+    total = np.zeros_like(positions)
+    energy = virial = 0.0
+    size = max(BLOCK, 4 * count)
+    for start in range(0, len(first), size):
+        i, j = first[start : start + size], second[start : start + size]
+        separation = [column.take(i) - column.take(j) for column in columns]
+        if box is not None:
+            for column, length in zip(separation, box, strict=True):
+                column -= length * np.rint(column / length)
+        squares = np.sum([column * column for column in separation], axis=0)
+        near = np.flatnonzero(squares < longest**2)
+        i, j, squares = i.take(near), j.take(near), squares.take(near)
+        strength = np.zeros(len(squares))
+        for force, reach in forces:
+            if reach == longest:
+                values, push = force.profile(squares, i, j, masses)
+                strength += push
+            else:
+                part = np.flatnonzero(squares < reach**2)
+                values, push = force.profile(squares.take(part), i.take(part), j.take(part), masses)
+                strength[part] += push
+            energy += float(np.sum(values))
+        for k, column in enumerate(separation):
+            push = strength * column.take(near)
+            total[:, k] += np.bincount(i, push, count) - np.bincount(j, push, count)
+        virial += float(strength @ squares)
+    return Result(total, energy, virial)
 
 
 class Shifted(Pairwise):

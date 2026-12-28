@@ -134,7 +134,7 @@ _OXYGENS = 1.2676 * np.stack([np.cos(_TURNS), np.sin(_TURNS), 0 * _TURNS], axis=
 #: (2019). They are for molten salts, and not for solutions in water.
 MOLECULES: Mapping[str, Molecule] = {
     "SPC/E": _water(1.0, 109.47, 0.4238, 0.650 * _KJ, 3.166, rigid=_SIDES),
-    "TIP3P": _water(0.9572, 104.52, 0.417, 0.1521 * _KCAL, 3.1506, rigid=_SIDES),
+    "TIP3P": _water(0.9572, 104.52, 0.417, 0.1521 * _KCAL, 3.1507, rigid=_SIDES),
     "SPC/Fw": _water(
         1.012,
         113.24,
@@ -180,7 +180,7 @@ def liquid(
         Density, in g/cm³.
     cutoff
         Distance from which there is no force of Lennard-Jones, and from which the mesh does
-        the electric forces. In a small box, it is half of the box.
+        the electric forces. In a small box, it is 45 % of the box.
     seed
         Seed of the random numbers.
 
@@ -246,7 +246,7 @@ def liquid(
     ]
     exclude = np.array(inside, dtype=np.intp).reshape(-1, 2)
     charges = np.concatenate([kind.charges for kind in kinds])
-    reach = min(cutoff, side / 2)
+    reach = min(cutoff, 0.45 * side)  # the rest is the margin of the list of neighbours
     forces: list[Force] = [
         LennardJones(
             np.concatenate([kind.epsilon for kind in kinds]),
