@@ -47,7 +47,7 @@ def main():
     # The heat bath changes the diffusion, so it is off to measure it.
     simulation.bath = None
     free = simulation.run(STEP, 3000, 10)
-    moved = mean_square_displacement(free.positions - free.positions.mean(axis=1, keepdims=True))
+    moved = mean_square_displacement(free.relative)
     time = free.times - free.times[0]
     part = (time > 1) & (time < 5)
     slope, start = np.polyfit(time[part], moved[part], 1)

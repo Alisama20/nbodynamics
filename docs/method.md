@@ -99,6 +99,17 @@ The conductivity comes from the motion of the total dipole $`\mathbf{M} = \sum_i
 \langle |\mathbf{M}(t) - \mathbf{M}(0)|^2 \rangle \to 6 V k_B T \, \sigma t .
 ```
 
+**Size of the box.** Molten NaCl at 1082 K and 1.465 g/cm³ should have no pressure [10]. I get:
+
+| Ions | Cutoff (Å) | Pressure (bar) |
+|---|---|---|
+| 216 | 9.3 | -331 ± 31 |
+| 512 | 9.3 | 34 ± 32 |
+| 512 | 12.5 | 66 ± 24 |
+| 1000 | 14.0 | 11 ± 22 |
+
+A density needs some 500 ions: with 216 it is 1.4 % too high ([`box_size.py`](../benchmarks/box_size.py)). The cutoff matters little if `tail` adds the rest, and a step of 2 fs gives the same as one of 4 fs.
+
 **Units.** With electronvolts, ångströms and atomic masses, the unit of time is $`\text{Å}\sqrt{\text{u}/\text{eV}} = 10.18`$ fs. The constants `COULOMB`, `BOLTZMANN`, `FEMTOSECOND` and `BAR` are for these units.
 
 ## Heat bath
@@ -141,3 +152,4 @@ The rest is relativity, the asteroids and the Moon.
 7. P. P. Ewald, *Die Berechnung optischer und elektrostatischer Gitterpotentiale*, Ann. Phys. **369**, 253 (1921).
 8. U. Essmann, L. Perera, M. L. Berkowitz, T. Darden, H. Lee and L. G. Pedersen, *A smooth particle mesh Ewald method*, J. Chem. Phys. **103**, 8577 (1995).
 9. F. G. Fumi and M. P. Tosi, *Ionic sizes and Born repulsive parameters in the NaCl-type alkali halides*, J. Phys. Chem. Solids **25**, 31 and 45 (1964).
+10. J. L. Aragones, E. Sanz, C. Valeriani and C. Vega, *Calculation of the melting point of alkali halides by means of computer simulations*, J. Chem. Phys. **137**, 104507 (2012).

@@ -13,12 +13,13 @@ A small Python library that moves particles, from atoms to planets:
 m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
 ```
 
-- **Forces:** gravity, Lennard-Jones, any function of the distance, and forces from outside. They can be added.
+- **Forces:** gravity, Lennard-Jones, electric charges, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
 - **Symplectic integrators** of order 2, 4, 6 and 8. The error of the energy stays bounded in long simulations.
-- **Molecular dynamics:** periodic boxes, lists of neighbours, a heat bath, temperature, pressure, radial distribution and diffusion.
+- **Molecular dynamics:** periodic boxes, crystals, a heat bath, temperature, pressure, radial distribution, diffusion and conductivity.
+- **Molten salts:** 16 alkali halides, ready to use, with the potential of Tosi and Fumi.
 - **Orbits:** the Solar System from the ephemeris of the Jet Propulsion Laboratory, orbital elements, the advance of the perihelion in general relativity, and bodies that collide and join.
 
-It only needs NumPy and SciPy. The tests compare it with closed forms, with the ephemeris of the planets and with the reference data of the NIST for a liquid.
+It only needs NumPy and SciPy. The tests and the [benchmarks](#comparison-with-published-values) compare it with closed forms, with measurements, with the ephemeris of the planets and with the reference data of the NIST.
 
 <br clear="right">
 
@@ -49,14 +50,12 @@ np.ptp(run.energy) / abs(run.energy[0])  # 1e-13, the change of the energy
 A liquid of 256 atoms in a periodic box, in contact with a heat bath:
 
 ```python
-from verletnbody import Langevin, LennardJones, radial_distribution
+from verletnbody import Langevin, LennardJones, crystal, radial_distribution
 
-corners = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
-cells = np.stack(np.meshgrid(*[np.arange(4)] * 3), axis=-1).reshape(-1, 1, 3)
-atoms = 1.7 * (cells + corners).reshape(-1, 3)
-liquid = Simulation(
-    atoms, 0 * atoms, 1.0, LennardJones(), box=6.8, bath=Langevin(0.85, friction=1.0), seed=1
-)
+start = crystal("fcc", cells=4, spacing=1.7)
+bath = Langevin(0.85, friction=1.0)
+x = start.positions
+liquid = Simulation(x, 0 * x, 1.0, LennardJones(), box=start.box, bath=bath, seed=1)
 liquid.run(step=0.005, steps=2000)
 run = liquid.run(step=0.005, steps=4000, every=20)
 
@@ -64,6 +63,23 @@ run.temperature.mean()  # 0.86
 run.pressure.mean()  # 1.7
 distance, density = radial_distribution(run.positions, liquid.box)
 ```
+
+Molten common salt at 1200 K, in electronvolts and ångströms. Ions need two forces: the one between their charges, and the repulsion when they touch.
+
+```python
+from verletnbody import BOLTZMANN, COULOMB, FEMTOSECOND, Coulomb, TosiFumi
+
+solid = crystal("rock salt", cells=3, spacing=6.4)
+charges = np.where(solid.kinds == 0, 1, -1)
+ions = TosiFumi("NaCl", charges, cutoff=9.0)
+forces = [ions, Coulomb(charges, COULOMB, cutoff=9.0)]
+bath = Langevin(1200 * BOLTZMANN, friction=0.1)
+x = solid.positions
+salt = Simulation(x, 0 * x, ions.masses, forces, box=solid.box, bath=bath, seed=1)
+run = salt.run(step=4 * FEMTOSECOND, steps=2000, every=10)
+```
+
+`Coulomb` works in a periodic box, where it adds all the images, and also in empty space. Its only parameter is the tolerance: with the default, the error of the forces is 1 part in 10,000.
 
 The force can be any function of the distance. It returns the energy and the force of each pair, which is positive if they repel each other. Here, a molecule of two atoms joined by a spring:
 
@@ -75,13 +91,21 @@ molecule = Simulation([[0.0, 0.0], [1.2, 0.0]], np.zeros((2, 2)), 1.0, spring)
 run = molecule.run(step=0.01, steps=100)
 ```
 
-`External` is a force that depends only on the position, such as a trap or gravity at the surface of the Earth.
+With `kinds`, the function also gets the kind of both particles, for a mixture. `External` is a force that depends only on the position, such as a trap or gravity at the surface of the Earth.
 
 ## Examples
 
 **The orbit of Mercury** ([`mercury.py`](examples/mercury.py)). It turns because the other planets pull it, but Newton is 43 seconds of arc short after a century. With general relativity, the simulation gives 565.7 and the ephemeris 565.9.
 
 <img width="520" alt="Turn of the orbit of Mercury from 2000 to 2100: the simulation with relativity follows the points of the ephemeris, and the one of Newton falls behind" src="docs/images/mercury.png">
+
+**A crystal of salt that melts** ([`salt_crystal.py`](examples/salt_crystal.py)) in empty space. The energy jumps when the cube breaks, and then some ions leave in chains. It is heated by 1200 K in 0.14 ns, so it melts above the real melting point.
+
+<img width="608" alt="A cube of 216 ions of sodium and chlorine keeps its shape until some 1150 K, and then melts, while the energy of each pair of ions jumps" src="docs/images/salt_crystal.gif">
+
+**Molten salt** ([`molten_salt.py`](examples/molten_salt.py)) at 1550 K. Each ion has the ones of the other sign around it, and then the ones of its own sign.
+
+<img width="720" alt="Density of sodium and chlorine around an ion of chlorine, with the published peaks, and the mean square displacement of both ions" src="docs/images/molten_salt.png">
 
 **A liquid** ([`liquid.py`](examples/liquid.py)), near its triple point. The energy, the pressure and the diffusion agree with the ones of the NIST:
 
@@ -103,16 +127,45 @@ run = molecule.run(step=0.01, steps=100)
 
 **A crystal that melts** ([`melting.py`](examples/melting.py)) is the animation at the top.
 
+## Comparison with published values
+
+The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes from crystals at room temperature, so nothing was adjusted to the liquids.
+
+| | verletnbody | Published | |
+|---|---|---|---|
+| Constant of Madelung of the rock salt | 1.7475645946 | 1.7475645946 | exact |
+| The same for a crystal of electrons (bcc) | -0.8959292557 | -0.8959292557 | exact |
+| Electric energy of 300 molecules of water, $`E/k_B`$ (10⁵ K) | -20.6179 | -20.6182 | simulation [1] |
+| Side of the cube of 16 crystals | 0.4 to 1.7 % shorter | | measured [2] |
+| Density of molten NaCl at 1082 K (g/cm³) | 1.457 ± 0.003 | 1.465 | simulation [3] |
+| First peak of Na-Cl at 1550 K: distance (Å) and height | 2.55 and 3.45 | 2.6 and 3.5 | simulation [4] |
+| Diffusion of Na and Cl at 1550 K (10⁻⁵ cm²/s) | 16.2 ± 0.2 and 14.8 ± 0.2 | 16 and 14 | simulation [4] |
+
+Density and conductivity of four molten chlorides, against measurements [5]:
+
+<img width="640" alt="Bars with the simulated and the measured density and conductivity of LiCl, NaCl, KCl and RbCl" src="docs/images/chlorides.png">
+
+The black lines are two standard errors. The conductivity of the four salts agrees with the measurements within them. The density is 5 to 9 % too low. That comes from the potential: another group found the same densities with it, within 1 % [6].
+
+1. NIST, [*SPC/E water reference calculations*](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff).
+2. [*Lattice constant*](https://en.wikipedia.org/wiki/Lattice_constant), with the measurements of each crystal.
+3. J. L. Aragones, E. Sanz, C. Valeriani and C. Vega, *Calculation of the melting point of alkali halides by means of computer simulations*, [J. Chem. Phys. **137**, 104507 (2012)](https://doi.org/10.1063/1.4745205).
+4. F. Troni, D. Grassano, J. Narayan, B. Roux and S. Bonella, *Mass-zero constrained molecular dynamics for electrostatic interactions*, [J. Chem. Phys. **163** (2025)](https://doi.org/10.1063/5.0283356).
+5. G. J. Janz et al., *Molten salts: volume 1*, [NSRDS-NBS 15 (1968)](https://doi.org/10.6028/NBS.NSRDS.15).
+6. H. Wang et al., *Comparison of fixed charge and polarizable models for predicting the structural, thermodynamic, and transport properties of molten alkali chlorides*, [J. Chem. Phys. **153**, 214502 (2020)](https://doi.org/10.1063/5.0023225), figure 2.
+
 ## Choosing the step
 
-- With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual.
+- With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs.
 - For orbits without close encounters, order 8 is the fastest if the error has to be below 1e-5.
 - If the energy of a simulation without a heat bath drifts, the step is too long.
 
 ## Limits
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
-- Gravity adds all the pairs: a step takes 20 ms with 1500 bodies. A step of a liquid with 864 atoms takes 3 ms.
+- Gravity adds all the pairs: a step takes 20 ms with 1500 bodies. A step of a liquid with 864 atoms takes 3 ms, and one of a salt with 4000 ions, 70 ms. Programs such as LAMMPS or OpenMM are much faster for large systems.
+- There are no molecules with fixed bonds or angles yet, and the pressure cannot be fixed.
+- The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.
 
 [How it works](docs/method.md) explains the integrators, the forces and the measurements.
