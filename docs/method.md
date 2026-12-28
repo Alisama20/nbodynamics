@@ -43,6 +43,8 @@ whose value and force are zero at $`r_c`$. With `smooth=False` the last term is 
 \Delta p = -\frac{2\pi}{3}\rho^2\int_{r_c}^\infty U'\,r^3dr.
 ```
 
+For two different atoms, $`\varepsilon`$ is the geometric mean and $`\sigma`$ the mean of the ones of each atom, the rule of Lorentz and Berthelot. Several forces with a cutoff use the same list and the same distances.
+
 **Gravity.** The main effect of general relativity on an orbit is that it turns. The energy
 
 ```math
@@ -57,6 +59,46 @@ gives the right angle in each period [3],
 
 It is not the whole effect. The period has a relative error of the order of $`GM/(c^2a)`$, some 2e-7 for Mercury.
 
+## Charges
+
+The energy of two charges, $`k\,q_iq_j/r`$, falls so slowly that the sum over the images of a periodic box depends on the order of the terms. Ewald [7] put around each charge a cloud with the shape of a Gaussian and the opposite sign, and then took the clouds out. The energy is
+
+```math
+E = k\sum_{i<j} q_iq_j\,\frac{\operatorname{erfc}(\alpha r_{ij})}{r_{ij}}
++ \frac{k}{2\pi V}\sum_{\mathbf m\neq 0}\frac{e^{-\pi^2m^2/\alpha^2}}{m^2}\,\Bigl|\sum_j q_j\,e^{2\pi i\,\mathbf m\cdot\mathbf r_j}\Bigr|^2
+- \frac{k\alpha}{\sqrt\pi}\sum_i q_i^2 - \frac{\pi k}{2V\alpha^2}\Bigl(\sum_i q_i\Bigr)^2 .
+```
+
+- **First sum:** the charges with their clouds. It is short, so it has a cutoff $`r_c`$ and uses the list of neighbours.
+- **Second sum:** the clouds, which are smooth. The waves $`\mathbf m`$ are the ones of the box. The charges go to the points of a mesh with splines, and a Fourier transform does the sum (Essmann et al. [8]). The time grows as $`N\log N`$.
+- **The rest:** each charge does not act on its own cloud, and a uniform background cancels the total charge, if there is one.
+
+It is the energy of a crystal inside a conductor. The virial of the second sum has the factor $`1 - 2\pi^2m^2/\alpha^2`$ for each wave, because the clouds do not grow with the box.
+
+**Parameters.** The user gives only the tolerance $`\delta`$. I measured both errors in a hot salt, over the mean force of an ion: the one of the near pairs is $`e^{-\alpha^2r_c^2}`$, and the one of a mesh with step $`h`$ and $`p`$ points for each charge is some $`0.05\,(\alpha h)^p`$. So $`\alpha = \sqrt{-\ln\delta}/r_c`$, and $`h`$ comes from the second one, with $`p`$ from 6 to 12. The error is then the one that was asked for:
+
+<img width="430" alt="Error of the forces against the tolerance, from 1e-2 to 1e-8: the points are on the line where both are equal" src="images/tolerance.png">
+
+**Water of the NIST.** The [reference energies](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff) are for four boxes. The first three agree to 1 part in 100,000. The fourth one is 2.5 % lower than here. Its box is larger, but the sum of the near pairs still stops at 10 Å, where $`\operatorname{erfc}(\alpha r)`$ is 0.008 and not yet small. With the part that is missing, the NIST also gets the energy of `verletnbody`. [`charges.py`](../benchmarks/charges.py) has all the numbers.
+
+## Molten salts
+
+`TosiFumi` has the potential of Fumi and Tosi [9] for the alkali halides, without the charges:
+
+```math
+V(r) = b\left(1 + \frac{z_i}{n_i} + \frac{z_j}{n_j}\right)e^{(\sigma_i + \sigma_j - r)/\rho} - \frac{C_{ij}}{r^6} - \frac{D_{ij}}{r^8}.
+```
+
+The first term is the repulsion between two ions that touch, with their charge $`z`$, the number $`n`$ of electrons of their outer shell and their radius $`\sigma`$. The other two are the attraction of van der Waals. The parameters come from the crystals at room temperature.
+
+The conductivity comes from the motion of the total dipole $`\mathbf M = \sum_i q_i\mathbf r_i`$, as the diffusion comes from the one of each ion:
+
+```math
+\langle|\mathbf M(t) - \mathbf M(0)|^2\rangle \to 6Vk_BT\,\sigma t .
+```
+
+**Units.** With electronvolts, ångströms and atomic masses, the unit of time is $`\text{Å}\sqrt{\text{u}/\text{eV}} = 10.18`$ fs. The constants `COULOMB`, `BOLTZMANN`, `FEMTOSECOND` and `BAR` are for these units.
+
 ## Heat bath
 
 The velocities follow the equation of Langevin, with friction $`\gamma`$ and random kicks. In the middle of each step, they change by the exact solution of that part:
@@ -65,7 +107,7 @@ The velocities follow the equation of Langevin, with friction $`\gamma`$ and ran
 \mathbf v \leftarrow e^{-\gamma h}\,\mathbf v + \sqrt{(1 - e^{-2\gamma h})\,\frac{k_BT}{m}}\;\boldsymbol\xi, \qquad \boldsymbol\xi \sim \mathcal N(0, 1).
 ```
 
-This order of the parts has very small errors in the averages that depend on the positions [4]. The friction does not change the averages of the equilibrium, but it does change the diffusion. To measure it, turn the bath off once the system is at its temperature.
+This order of the parts has very small errors in the averages that depend on the positions [4]. The friction does not change the averages of the equilibrium, but it does change the diffusion. To measure it, turn the bath off once the system is at its temperature. The bath also pushes the whole system, so use the positions from the centre of mass, `Trajectory.relative`.
 
 ## Measurements
 
@@ -94,3 +136,6 @@ The rest is relativity, the asteroids and the Moon.
 4. B. Leimkuhler and C. Matthews, *Robust and efficient configurational molecular sampling via Langevin dynamics*, J. Chem. Phys. **138**, 174102 (2013).
 5. JPL Horizons, https://ssd.jpl.nasa.gov/horizons/, with the ephemeris DE441.
 6. NIST Standard Reference Simulation Website, *Lennard-Jones fluid properties*, https://mmlapps.nist.gov/srs/LJ_PURE/.
+7. P. P. Ewald, *Die Berechnung optischer und elektrostatischer Gitterpotentiale*, Ann. Phys. **369**, 253 (1921).
+8. U. Essmann, L. Perera, M. L. Berkowitz, T. Darden, H. Lee and L. G. Pedersen, *A smooth particle mesh Ewald method*, J. Chem. Phys. **103**, 8577 (1995).
+9. F. G. Fumi and M. P. Tosi, *Ionic sizes and Born repulsive parameters in the NaCl-type alkali halides*, J. Phys. Chem. Solids **25**, 31 and 45 (1964).

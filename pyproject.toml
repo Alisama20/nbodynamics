@@ -15,6 +15,8 @@ keywords = [
     "verlet",
     "symplectic-integrator",
     "lennard-jones",
+    "ewald-summation",
+    "molten-salts",
     "celestial-mechanics",
     "computational-physics",
 ]
@@ -59,7 +61,7 @@ pattern = '\]\((?!https?://|#)'
 replacement = '](https://github.com/Alisama20/verletnbody/blob/v$HFPR_VERSION/'
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "examples", "CHANGELOG.md", "CITATION.cff"]
+include = ["src", "tests", "examples", "benchmarks", "docs/method.md", "CHANGELOG.md", "CITATION.cff"]
 
 [tool.pytest.ini_options]
 addopts = ["--strict-config", "--strict-markers", "--doctest-modules"]
@@ -97,4 +99,4 @@ convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
-"examples/*" = ["D103"]
+"{benchmarks,examples}/*" = ["D103"]

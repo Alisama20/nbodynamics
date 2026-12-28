@@ -2,6 +2,23 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- `Coulomb`: the force between charges (#7). In a periodic box it adds all the images with a mesh, and the error of the forces is the tolerance that the user asks for.
+- Mixtures (#8). `LennardJones` takes a depth and a size for each particle, the function of `Pair` can use the kinds of both particles, and `radial_distribution` measures the density of one kind around another.
+- `TosiFumi`: the potential of 16 alkali halides, with their masses (#9).
+- `crystal`: the positions of eight crystals, from fcc to rock salt and fluorite.
+- `COULOMB`, `BOLTZMANN`, `FEMTOSECOND` and `BAR`, for electronvolts, ångströms and atomic masses.
+- `Trajectory.relative`: the positions from the centre of mass, to measure the diffusion.
+- Benchmarks against published values: constants of Madelung, water of the NIST, 16 crystals and four molten salts.
+- Examples: a crystal of salt that melts, and molten salt.
+
+### Changed
+
+- Several forces with a cutoff share the list of neighbours and the distances.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added
@@ -31,4 +48,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The programs of the coursework. They are in the tag [`coursework`](https://github.com/Alisama20/verletnbody/tree/coursework).
 
+[0.2.0]: https://github.com/Alisama20/verletnbody/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Alisama20/verletnbody/releases/tag/v0.1.0
