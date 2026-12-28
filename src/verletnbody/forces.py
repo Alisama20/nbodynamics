@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from scipy.spatial import cKDTree
 
 __all__ = ["External", "Gravity", "LennardJones", "Pair"]
 
 Array = NDArray[np.float64]
+Indices = NDArray[np.intp]
 
 
 class Result(NamedTuple):
@@ -41,63 +42,93 @@ class Force(ABC):
         """
 
 
-class _Pairwise(Force):
+class Neighbours:
+    """Pairs of particles that are close to each other.
+
+    The list includes a margin. It is valid until a particle has moved by half of it.
+    """
+
+    def __init__(self) -> None:
+        self._pairs: tuple[Indices, Indices] | None = None
+        self._reference: Array | None = None
+        self._box: Array | None = None
+        self._reach = 0.0
+
+    def find(self, positions: Array, box: Array | None, reach: float) -> tuple[Indices, Indices]:
+        """Pairs that can be closer than a distance."""
+        margin = 0.1 * reach
+        known = self._reference
+        if (
+            self._pairs is not None
+            and known is not None
+            and known.shape == positions.shape
+            and reach == self._reach
+        ):
+            same = box is self._box or np.array_equal(box, self._box)  # type: ignore[arg-type]
+            moved = np.einsum("pk,pk->p", positions - known, positions - known).max(initial=0)
+            if same and moved < (margin / 2) ** 2:
+                return self._pairs
+        far = reach + margin
+        if box is None:
+            tree = cKDTree(positions)
+        else:
+            far = min(far, float(box.min()) / 2)
+            wrapped = positions % box
+            tree = cKDTree(np.where(wrapped < box, wrapped, 0), boxsize=box)
+        pairs = tree.query_pairs(far, output_type="ndarray")
+        pairs = pairs[np.argsort(pairs[:, 0], kind="stable")]  # in order, memory is faster
+        self._pairs = pairs[:, 0].copy(), pairs[:, 1].copy()
+        # If the margin did not fit in the box, the list is valid only for these positions.
+        self._reference = positions.copy() if far >= reach + margin else None
+        self._box, self._reach = box, reach
+        return self._pairs
+
+
+class Pairwise(Force):
     """Force along the line between two particles, which depends on their distance."""
 
-    def __init__(self, cutoff: float = np.inf, skin: float | None = None) -> None:
+    def __init__(self, cutoff: float = np.inf) -> None:
         if not cutoff > 0:
             raise ValueError(f"the cutoff must be positive, got {cutoff}")
         self.cutoff = float(cutoff)
-        self._skin = 0.1 * self.cutoff if skin is None else skin
-        self._pairs: tuple[NDArray[np.intp], NDArray[np.intp]] | None = None
-        self._reference: Array | None = None
-        self._box: Array | None = None
+        self._neighbours = Neighbours()
 
     @abstractmethod
-    def _profile(self, squares: Array, first: Array, second: Array) -> tuple[Array, Array]:
+    def profile(
+        self, squares: Array, first: Indices, second: Indices, masses: Array
+    ) -> tuple[Array, Array]:
         """Energy, and force over distance, of some pairs.
 
-        The arguments are the square of the distance and the mass of both particles.
+        The arguments are the squares of the distances, the indices of both particles, and the
+        masses of all of them.
         """
+
+    def prepare(self, positions: Array, box: Array | None) -> float:
+        """Get ready for some positions, and return the distance from which there is no force."""
+        return self.cutoff
+
+    def beyond(self, positions: Array, masses: Array, box: Array | None) -> Result | None:
+        """Part of the force that is not a sum over the near pairs, if there is one."""
+        return None
 
     def evaluate(self, positions: Array, masses: Array, box: Array | None) -> Result:
         """Compute the forces, the potential energy and the virial."""
-        if box is not None and self.cutoff > box.min() / 2:
-            raise ValueError(
-                f"the cutoff {self.cutoff:g} is more than half of the box, {box.min() / 2:g}"
-            )
-        if not np.isfinite(self.cutoff):
-            return self._evaluate_all(positions, masses)
-        i, j = self._neighbours(positions, box)
-        count, ndim = positions.shape
-        # One coordinate at a time is faster than arrays with several columns.
-        separation = [positions[:, k].take(i) - positions[:, k].take(j) for k in range(ndim)]
-        if box is not None:
-            for column, length in zip(separation, box, strict=True):
-                column -= length * np.rint(column / length)
-        squares = np.sum([column * column for column in separation], axis=0)
-        near = np.flatnonzero(squares < self.cutoff**2)
-        i, j, squares = i.take(near), j.take(near), squares.take(near)
-        energy, strength = self._profile(squares, masses.take(i), masses.take(j))
-        forces = np.empty_like(positions)
-        for k, column in enumerate(separation):
-            push = strength * column.take(near)
-            forces[:, k] = np.bincount(i, push, count) - np.bincount(j, push, count)
-        return Result(forces, float(np.sum(energy)), float(strength @ squares))
+        return add_forces([self], self._neighbours, positions, masses, box)
 
-    def _evaluate_all(self, positions: Array, masses: Array) -> Result:
+    def _add_all(self, positions: Array, masses: Array) -> Result:
         """Add all the pairs, by blocks of rows that fit in the cache."""
         count, ndim = positions.shape
+        everyone = np.arange(count)
         forces = np.empty_like(positions)
         energy = virial = 0.0
         rows = max(1, 2**14 // count)
         for start in range(0, count, rows):
-            block = np.arange(start, min(start + rows, count))
+            block = everyone[start : start + rows]
             separation = [positions[block, k, None] - positions[:, k] for k in range(ndim)]
             squares = np.sum([column * column for column in separation], axis=0)
             itself = block - start, block
             squares[itself] = 1.0
-            values, strength = self._profile(squares, masses[block, None], masses)
+            values, strength = self.profile(squares, block[:, None], everyone, masses)
             values[itself] = strength[itself] = 0.0
             for k, column in enumerate(separation):
                 forces[block, k] = np.einsum("ij,ij->i", strength, column)
@@ -105,36 +136,78 @@ class _Pairwise(Force):
             virial += float(np.sum(strength * squares)) / 2
         return Result(forces, energy, virial)
 
-    def _neighbours(
-        self, positions: Array, box: Array | None
-    ) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
-        """Pairs that can be closer than the cutoff.
 
-        The list includes a margin. It is valid until a particle has moved by half of it.
-        """
-        known = self._reference
-        if self._pairs is not None and known is not None and known.shape == positions.shape:
-            same = box is self._box or np.array_equal(box, self._box)  # type: ignore[arg-type]
-            moved = np.einsum("pk,pk->p", positions - known, positions - known).max(initial=0)
-            if same and moved < (self._skin / 2) ** 2:
-                return self._pairs
-        reach = self.cutoff + self._skin
-        if box is None:
-            tree = cKDTree(positions)
+def add_forces(
+    forces: Sequence[Force],
+    neighbours: Neighbours,
+    positions: Array,
+    masses: Array,
+    box: Array | None,
+) -> Result:
+    """Add several forces. The ones with a cutoff share the distances between the particles."""
+    near: list[tuple[Pairwise, float]] = []
+    parts: list[Result | None] = []
+    for force in forces:
+        if not isinstance(force, Pairwise):
+            parts.append(force.evaluate(positions, masses, box))
+            continue
+        reach = force.prepare(positions, box)
+        if box is not None and reach > box.min() / 2:
+            raise ValueError(
+                f"the cutoff {reach:g} is more than half of the box, {box.min() / 2:g}"
+            )
+        parts.append(force.beyond(positions, masses, box))
+        if np.isfinite(reach):
+            near.append((force, reach))
         else:
-            reach = min(reach, float(box.min()) / 2)
-            wrapped = positions % box
-            tree = cKDTree(np.where(wrapped < box, wrapped, 0), boxsize=box)
-        pairs = tree.query_pairs(reach, output_type="ndarray")
-        pairs = pairs[np.argsort(pairs[:, 0], kind="stable")]  # in order, memory is faster
-        self._pairs = pairs[:, 0].copy(), pairs[:, 1].copy()
-        # If the margin did not fit in the box, the list is valid only for these positions.
-        self._reference = positions.copy() if reach >= self.cutoff + self._skin else None
-        self._box = box
-        return self._pairs
+            parts.append(force._add_all(positions, masses))
+    if near:
+        parts.append(_add_near(near, neighbours, positions, masses, box))
+    total, energy, virial = np.zeros_like(positions), 0.0, 0.0
+    for part in parts:
+        if part is not None:
+            total += part.forces
+            energy += part.energy
+            virial += part.virial
+    return Result(total, energy, virial)
 
 
-class Gravity(_Pairwise):
+def _add_near(
+    forces: list[tuple[Pairwise, float]],
+    neighbours: Neighbours,
+    positions: Array,
+    masses: Array,
+    box: Array | None,
+) -> Result:
+    longest = max(reach for _, reach in forces)
+    i, j = neighbours.find(positions, box, longest)
+    count, ndim = positions.shape
+    # One coordinate at a time is faster than arrays with several columns.
+    separation = [positions[:, k].take(i) - positions[:, k].take(j) for k in range(ndim)]
+    if box is not None:
+        for column, length in zip(separation, box, strict=True):
+            column -= length * np.rint(column / length)
+    squares = np.sum([column * column for column in separation], axis=0)
+    near = np.flatnonzero(squares < longest**2)
+    i, j, squares = i.take(near), j.take(near), squares.take(near)
+    energy, strength = 0.0, np.zeros(len(squares))
+    for force, reach in forces:
+        if reach == longest:
+            values, push = force.profile(squares, i, j, masses)
+            strength += push
+        else:
+            part = np.flatnonzero(squares < reach**2)
+            values, push = force.profile(squares.take(part), i.take(part), j.take(part), masses)
+            strength[part] += push
+        energy += float(np.sum(values))
+    total = np.empty_like(positions)
+    for k, column in enumerate(separation):
+        push = strength * column.take(near)
+        total[:, k] = np.bincount(i, push, count) - np.bincount(j, push, count)
+    return Result(total, energy, float(strength @ squares))
+
+
+class Gravity(Pairwise):
     r"""Newtonian gravity, :math:`V = -G m_i m_j / \sqrt{r^2 + b^2}`.
 
     Parameters
@@ -162,63 +235,77 @@ class Gravity(_Pairwise):
         self.softening = float(softening)
         self.light = float(light)
 
-    def _profile(self, squares: Array, first: Array, second: Array) -> tuple[Array, Array]:
+    def profile(
+        self, squares: Array, first: Indices, second: Indices, masses: Array
+    ) -> tuple[Array, Array]:
+        """Energy, and force over distance, of some pairs."""
         squares = squares + self.softening**2
-        energy = -self.constant * first * second / np.sqrt(squares)
+        one, other = masses[first], masses[second]
+        energy = -self.constant * one * other / np.sqrt(squares)
         strength = energy / squares
         if np.isfinite(self.light):
             scale = 3 * (self.constant / self.light) ** 2
-            extra = -scale * first * second * (first + second) / squares
+            extra = -scale * one * other * (one + other) / squares
             energy += extra
             strength += 2 * extra / squares
         return energy, strength
 
 
-class LennardJones(_Pairwise):
-    r"""Lennard-Jones potential, :math:`4\varepsilon[(\sigma/r)^{12} - (\sigma/r)^6]`.
+class Shifted(Pairwise):
+    """Potential that is moved so that it is zero at the cutoff, for one or several kinds.
 
     Parameters
     ----------
-    epsilon
-        Depth of the well.
-    sigma
-        Distance where the energy is zero.
+    kinds
+        Kind of each particle: 0, 1... None if all of them are the same.
+    number
+        Number of kinds.
     cutoff
-        Distance from which there is no force, in the same units as ``sigma``. By default,
-        ``2.5 * sigma``.
+        Distance from which there is no force.
     smooth
-        If true, a line is added to the potential so that its value and the force are zero
-        at the cutoff. If false, only a constant is added: the force jumps at the cutoff, and
-        the energy is not conserved so well.
+        If true, the force is also zero at the cutoff.
     """
 
-    def __init__(
-        self,
-        epsilon: float = 1.0,
-        sigma: float = 1.0,
-        cutoff: float | None = None,
-        smooth: bool = True,
-    ) -> None:
-        super().__init__(2.5 * sigma if cutoff is None else cutoff)
-        self.epsilon = float(epsilon)
-        self.sigma = float(sigma)
+    def __init__(self, kinds: Indices | None, number: int, cutoff: float, smooth: bool) -> None:
+        super().__init__(cutoff)
         self.smooth = smooth
-        self._level = self._slope = 0.0
+        self._kinds = kinds
+        self._number = number
+        self._level = self._slope = np.zeros(number**2)
         if np.isfinite(self.cutoff):
-            one = np.ones(1)
-            energy, strength = self._profile(self.cutoff**2 * one, one, one)
-            self._level = float(energy[0])
-            self._slope = float(strength[0]) * self.cutoff if smooth else 0.0
+            every = np.arange(number**2)
+            energy, strength = self.bare(np.full(number**2, self.cutoff**2), every)
+            self._level = energy
+            if smooth:
+                self._slope = strength * self.cutoff
 
-    def _profile(self, squares: Array, first: Array, second: Array) -> tuple[Array, Array]:
-        inverse = 1 / squares
-        sixth = (self.sigma**2 * inverse) ** 3
-        energy = 4 * self.epsilon * sixth * (sixth - 1) - self._level
-        strength = 24 * self.epsilon * sixth * (2 * sixth - 1) * inverse
-        if self._slope:
+    @abstractmethod
+    def bare(self, squares: Array, pair: Indices | int) -> tuple[Array, Array]:
+        """Energy, and force over distance, before the potential is moved.
+
+        The second argument is the place of each pair of kinds in the tables of parameters:
+        the first kind times the number of kinds, plus the second one.
+        """
+
+    def prepare(self, positions: Array, box: Array | None) -> float:
+        """Check the number of particles."""
+        check_count(self._kinds, positions)
+        return self.cutoff
+
+    def profile(
+        self, squares: Array, first: Indices, second: Indices, masses: Array
+    ) -> tuple[Array, Array]:
+        """Energy, and force over distance, of some pairs."""
+        pair: Indices | int = 0
+        if self._kinds is not None:
+            pair = self._kinds[first] * self._number + self._kinds[second]
+        energy, strength = self.bare(squares, pair)
+        energy = energy - self._level.take(pair)
+        if self.smooth and np.isfinite(self.cutoff):
             distance = np.sqrt(squares)
-            energy += self._slope * (distance - self.cutoff)
-            strength -= self._slope / distance
+            slope = self._slope.take(pair)
+            energy += slope * (distance - self.cutoff)
+            strength = strength - slope / distance
         return energy, strength
 
     def tail(self, density: float) -> tuple[float, float]:
@@ -239,14 +326,77 @@ class LennardJones(_Pairwise):
         pressure : float
             Pressure to add.
         """
-        third = (self.sigma / self.cutoff) ** 3
-        scale = np.pi * self.epsilon * self.sigma**3 * density
-        inside = 2 / 3 * np.pi * density * self.cutoff**3 * self._level
-        energy = scale * (8 / 9 * third**3 - 8 / 3 * third) + inside
-        return energy, scale * density * (32 / 9 * third**3 - 16 / 3 * third)
+        fractions = np.ones(1)
+        if self._kinds is not None:
+            fractions = np.bincount(self._kinds, minlength=self._number) / len(self._kinds)
+        # The integral goes to infinity: with s = cutoff / r, it is from 0 to 1.
+        nodes, weights = np.polynomial.legendre.leggauss(60)
+        inverse, weights = (nodes + 1) / 2, weights / 2
+        distance = self.cutoff / inverse
+        weights = weights * distance**2 * self.cutoff / inverse**2
+        energy = pressure = 0.0
+        for pair, share in enumerate(np.outer(fractions, fractions).ravel()):
+            values, strength = self.bare(distance**2, pair)
+            inside = self.cutoff**3 / 3 * float(self._level[pair])
+            energy += share * 2 * np.pi * density * (float(weights @ values) + inside)
+            push = float(weights @ (strength * distance**2))
+            pressure += share * 2 / 3 * np.pi * density**2 * push
+        return energy, pressure
 
 
-class Pair(_Pairwise):
+class LennardJones(Shifted):
+    r"""Lennard-Jones potential, :math:`4\varepsilon[(\sigma/r)^{12} - (\sigma/r)^6]`.
+
+    It is the one of neutral atoms: they repel each other when they touch, and attract each
+    other weakly when they are apart. For ions, add :class:`Coulomb`.
+
+    Parameters
+    ----------
+    epsilon
+        Depth of the well: one number, or one per particle. For two different particles it is
+        the geometric mean.
+    sigma
+        Distance where the energy is zero: one number, or one per particle. For two different
+        particles it is the mean.
+    cutoff
+        Distance from which there is no force, in the same units as ``sigma``. By default,
+        2.5 times the largest ``sigma``.
+    smooth
+        If true, a line is added to the potential so that its value and the force are zero
+        at the cutoff. If false, only a constant is added: the force jumps at the cutoff, and
+        the energy is not conserved so well.
+    """
+
+    def __init__(
+        self,
+        epsilon: ArrayLike = 1.0,
+        sigma: ArrayLike = 1.0,
+        cutoff: float | None = None,
+        smooth: bool = True,
+    ) -> None:
+        self.epsilon = np.asarray(epsilon, dtype=np.float64)
+        self.sigma = np.asarray(sigma, dtype=np.float64)
+        kinds = None
+        table = np.array([[self.epsilon, self.sigma]], dtype=object)
+        if self.epsilon.ndim or self.sigma.ndim:
+            each = np.stack(np.broadcast_arrays(self.epsilon, self.sigma), axis=1)
+            table, kinds = np.unique(each, axis=0, return_inverse=True)
+            kinds = kinds.reshape(-1)
+        depth, size = table.astype(np.float64).T
+        self._depth = np.sqrt(np.outer(depth, depth)).ravel()
+        self._size = (np.add.outer(size, size) / 2).ravel() ** 2
+        longest = 2.5 * float(size.max()) if cutoff is None else cutoff
+        super().__init__(kinds, len(depth), longest, smooth)
+
+    def bare(self, squares: Array, pair: Indices | int) -> tuple[Array, Array]:
+        """Energy, and force over distance, before the potential is moved."""
+        inverse = 1 / squares
+        sixth = (self._size.take(pair) * inverse) ** 3
+        scale = 4 * self._depth.take(pair) * sixth
+        return scale * (sixth - 1), 6 * scale * (2 * sixth - 1) * inverse
+
+
+class Pair(Pairwise):
     """Force between particles from a function of the distance.
 
     Parameters
@@ -256,6 +406,9 @@ class Pair(_Pairwise):
         on each one, which is positive if they repel each other.
     cutoff
         Distance from which there is no force. By default there is none.
+    kinds
+        Kind of each particle: 0, 1... If they are given, the function takes two more arrays,
+        with the kinds of both particles of each pair.
 
     Examples
     --------
@@ -265,18 +418,48 @@ class Pair(_Pairwise):
     >>> springs = Pair(lambda r: (r**2 / 2, -r))
     >>> springs.evaluate(np.array([[0.0], [3.0]]), np.ones(2), None).energy
     4.5
+
+    The same, with springs that are stiffer between two particles of different kinds:
+
+    >>> stiffness = np.array([[1, 2], [2, 1]])
+    >>> springs = Pair(
+    ...     lambda r, a, b: (stiffness[a, b] * r**2 / 2, -stiffness[a, b] * r), kinds=[0, 1]
+    ... )
+    >>> springs.evaluate(np.array([[0.0], [3.0]]), np.ones(2), None).energy
+    9.0
     """
 
     def __init__(
-        self, function: Callable[[Array], tuple[Array, Array]], cutoff: float = np.inf
+        self,
+        function: Callable[..., tuple[Array, Array]],
+        cutoff: float = np.inf,
+        kinds: ArrayLike | None = None,
     ) -> None:
         super().__init__(cutoff)
         self.function = function
+        self.kinds = None if kinds is None else np.asarray(kinds, dtype=np.intp)
 
-    def _profile(self, squares: Array, first: Array, second: Array) -> tuple[Array, Array]:
+    def prepare(self, positions: Array, box: Array | None) -> float:
+        """Check the number of particles."""
+        check_count(self.kinds, positions)
+        return self.cutoff
+
+    def profile(
+        self, squares: Array, first: Indices, second: Indices, masses: Array
+    ) -> tuple[Array, Array]:
+        """Energy, and force over distance, of some pairs."""
         distance = np.sqrt(squares)
-        energy, force = self.function(distance)
+        kinds = () if self.kinds is None else (self.kinds[first], self.kinds[second])
+        energy, force = self.function(distance, *kinds)
         return np.asarray(energy), np.asarray(force) / distance
+
+
+def check_count(values: Array | Indices | None, positions: Array) -> None:
+    """Raise an error if there is not one value per particle."""
+    if values is not None and len(values) != len(positions):
+        raise ValueError(
+            f"the force is for {len(values)} particles, and there are {len(positions)}"
+        )
 
 
 class External(Force):

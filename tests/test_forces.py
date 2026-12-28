@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.integrate import trapezoid
 
-from verletnbody import External, Gravity, LennardJones, Pair
+from verletnbody import Coulomb, External, Gravity, LennardJones, Pair, Simulation, TosiFumi
 
 rng = np.random.default_rng(7)
 BOX = np.array([7.0, 8.0, 9.0])
@@ -29,6 +29,12 @@ FORCES = {
     "lennard-jones, no cutoff": LennardJones(cutoff=np.inf),
     "springs": Pair(lambda r: (r**2 / 2, -r)),
     "short springs": Pair(lambda r: ((r - 2) ** 2 / 2, 2 - r), cutoff=2.0),
+    "two kinds": LennardJones(np.repeat([0.7, 1.3], 10), np.repeat([1.0, 0.8], 10), cutoff=2.2),
+    "springs of two kinds": Pair(
+        lambda r, a, b: ((1 + a + b) * r**2 / 2, -(1 + a + b) * r), kinds=np.repeat([0, 1], 10)
+    ),
+    "charges": Coulomb(np.linspace(-1, 1.5, 20), 1.3),
+    "salt": TosiFumi("KBr", np.repeat([1, -1], 10), cutoff=6.0),
     "trap": External(lambda x: (np.sum(x**2, axis=1), -2 * x)),
 }
 
@@ -124,6 +130,38 @@ def test_blocks_of_the_sum_over_all_the_pairs():
     assert result.energy == pytest.approx(-np.sum(np.outer(masses, masses)[pairs] / r[pairs]))
 
 
+def test_mixture_against_a_function_of_the_kinds():
+    epsilon, sigma = np.array([0.5, 1.5]), np.array([1.0, 0.7])
+    kinds = rng.integers(0, 2, 60)
+
+    def function(r, a, b):
+        depth, size = np.sqrt(epsilon[a] * epsilon[b]), (sigma[a] + sigma[b]) / 2
+        sixth, last = (size / r) ** 6, (size / 2.5) ** 6
+        energy = 4 * depth * (sixth * (sixth - 1) - last * (last - 1))
+        return energy, 24 * depth * sixth * (2 * sixth - 1) / r
+
+    x, masses = gas(), np.ones(60)
+    force = LennardJones(epsilon[kinds], sigma[kinds], cutoff=2.5, smooth=False)
+    result = force.evaluate(x, masses, BOX)
+    other = Pair(function, cutoff=2.5, kinds=kinds).evaluate(x, masses, BOX)
+    assert result.energy == pytest.approx(other.energy, rel=1e-12)
+    np.testing.assert_allclose(result.forces, other.forces, atol=1e-11)
+
+
+def test_forces_with_different_cutoffs_share_the_distances():
+    x, masses = gas(), rng.uniform(1, 2, 60)
+    forces = [
+        LennardJones(cutoff=3.0),
+        LennardJones(0.4, 0.9, cutoff=1.8),
+        Coulomb(rng.uniform(-1, 1, 60), cutoff=2.5),
+        External(lambda x: (np.sum(x, axis=1), -np.ones_like(x))),
+    ]
+    alone = [force.evaluate(x, masses, BOX) for force in forces]
+    together = Simulation(x, 0 * x, masses, forces, box=BOX).run(0.1, 0)
+    assert together.potential[0] == pytest.approx(sum(part.energy for part in alone), rel=1e-12)
+    assert together.virial[0] == pytest.approx(sum(part.virial for part in alone), rel=1e-12)
+
+
 def test_external_force_in_a_box():
     trap = External(lambda x: (x[:, 0], np.full_like(x, -1.0)))
     assert trap.evaluate(np.array([[12.5]]), np.ones(1), np.array([10.0])).energy == 2.5
@@ -135,3 +173,9 @@ def test_wrong_cutoff():
     for force in (LennardJones(cutoff=4), Gravity()):
         with pytest.raises(ValueError, match="more than half of the box"):
             force.evaluate(gas(5), np.ones(5), BOX)
+
+
+def test_wrong_number_of_particles():
+    for force in (LennardJones(np.ones(4)), Pair(lambda r, a, b: (r, r), kinds=[0, 1, 0, 1])):
+        with pytest.raises(ValueError, match="for 4 particles, and there are 5"):
+            force.evaluate(gas(5), np.ones(5), None)

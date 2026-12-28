@@ -14,7 +14,11 @@ __all__ = ["mean_square_displacement", "radial_distribution"]
 
 
 def radial_distribution(
-    positions: ArrayLike, box: ArrayLike, bins: int = 100, reach: float | None = None
+    positions: ArrayLike,
+    box: ArrayLike,
+    bins: int = 100,
+    reach: float | None = None,
+    others: ArrayLike | None = None,
 ) -> tuple[Array, Array]:
     r"""Density around a particle over the mean density, :math:`g(r)`.
 
@@ -28,6 +32,9 @@ def radial_distribution(
         Number of intervals of the distance.
     reach
         Largest distance. By default, half of the box.
+    others
+        Positions of the particles of another kind, with the same frames. The result is then
+        their density around the ones of ``positions``.
 
     Returns
     -------
@@ -37,8 +44,11 @@ def radial_distribution(
         Mean of :math:`g` in each one.
     """
     frames = np.asarray(positions, dtype=np.float64)
+    partners = frames if others is None else np.asarray(others, dtype=np.float64)
     if frames.ndim == 2:
-        frames = frames[None]
+        frames, partners = frames[None], partners[None]
+    if len(frames) != len(partners):
+        raise ValueError(f"others must have {len(frames)} frames, got {len(partners)}")
     count, ndim = frames.shape[1:]
     lengths = np.array(np.broadcast_to(box, ndim), dtype=np.float64)
     reach = float(lengths.min()) / 2 if reach is None else reach
@@ -46,16 +56,29 @@ def radial_distribution(
         raise ValueError(f"reach must be positive and at most half of the box, got {reach}")
     edges = np.linspace(0, reach, bins + 1)
     total = np.zeros(bins)
-    for frame in frames:
-        wrapped = frame % lengths
-        wrapped = np.where(wrapped < lengths, wrapped, 0)
-        i, j = cKDTree(wrapped, boxsize=lengths).query_pairs(reach, output_type="ndarray").T
-        separation = wrapped[i] - wrapped[j]
+    for frame, partner in zip(frames, partners, strict=True):
+        wrapped, target = _wrap(frame, lengths), _wrap(partner, lengths)
+        tree = cKDTree(wrapped, boxsize=lengths)
+        if others is None:
+            i, j = tree.query_pairs(reach, output_type="ndarray").T
+        else:
+            near = tree.sparse_distance_matrix(
+                cKDTree(target, boxsize=lengths), reach, output_type="ndarray"
+            )
+            i, j = near["i"], near["j"]
+        separation = wrapped[i] - target[j]
         separation -= lengths * np.round(separation / lengths)
         total += np.histogram(np.linalg.norm(separation, axis=1), edges)[0]
     volume = np.pi ** (ndim / 2) / gamma(ndim / 2 + 1) * np.diff(edges**ndim)
-    pairs = count * (count - 1) / 2 * volume / np.prod(lengths)
-    return (edges[1:] + edges[:-1]) / 2, total / len(frames) / pairs
+    pairs = count * (count - 1) / 2 if others is None else count * partners.shape[1]
+    density = total / len(frames) / (pairs * volume / np.prod(lengths))
+    return (edges[1:] + edges[:-1]) / 2, density
+
+
+def _wrap(positions: Array, lengths: Array) -> Array:
+    """Bring the particles inside the box."""
+    wrapped = positions % lengths
+    return np.where(wrapped < lengths, wrapped, 0)
 
 
 def mean_square_displacement(positions: ArrayLike) -> Array:
@@ -68,7 +91,8 @@ def mean_square_displacement(positions: ArrayLike) -> Array:
     ----------
     positions
         Array with axes for the frame, the particle and the coordinate. In a periodic box,
-        the positions must go on outside it, as the ones of :class:`Trajectory`.
+        the positions must go on outside it, as the ones of :class:`Trajectory`. After a heat
+        bath, use :attr:`Trajectory.relative`.
 
     Returns
     -------
