@@ -64,7 +64,7 @@ It is not the whole effect. The period has a relative error of the order of $`GM
 The energy of two charges, $`k\,q_iq_j/r`$, falls so slowly that the sum over the images of a periodic box depends on the order of the terms. Ewald [7] put around each charge a cloud with the shape of a Gaussian and the opposite sign, and then took the clouds out. The energy is
 
 ```math
-E = k\sum_{i<j} q_iq_j\,\frac{\operatorname{erfc}(\alpha r_{ij})}{r_{ij}}
+E = k\sum_{i<j} q_iq_j\,\frac{\mathrm{erfc}(\alpha r_{ij})}{r_{ij}}
 + \frac{k}{2\pi V}\sum_{\mathbf m\neq 0}\frac{e^{-\pi^2m^2/\alpha^2}}{m^2}\,\Bigl|\sum_j q_j\,e^{2\pi i\,\mathbf m\cdot\mathbf r_j}\Bigr|^2
 - \frac{k\alpha}{\sqrt\pi}\sum_i q_i^2 - \frac{\pi k}{2V\alpha^2}\Bigl(\sum_i q_i\Bigr)^2 .
 ```
@@ -79,7 +79,7 @@ It is the energy of a crystal inside a conductor. The virial of the second sum h
 
 <img width="430" alt="Error of the forces against the tolerance, from 1e-2 to 1e-8: the points are on the line where both are equal" src="images/tolerance.png">
 
-**Water of the NIST.** The [reference energies](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff) are for four boxes. The first three agree to 1 part in 100,000. The fourth one is 2.5 % lower than here. Its box is larger, but the sum of the near pairs still stops at 10 Å, where $`\operatorname{erfc}(\alpha r)`$ is 0.008 and not yet small. With the part that is missing, the NIST also gets the energy of `verletnbody`. [`charges.py`](../benchmarks/charges.py) has all the numbers.
+**Water of the NIST.** The [reference energies](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff) are for four boxes. The first three agree to 1 part in 100,000. The fourth one is 2.5 % lower than here. Its box is larger, but the sum of the near pairs still stops at 10 Å, where $`\mathrm{erfc}(\alpha r)`$ is 0.008 and not yet small. With the part that is missing, the NIST also gets the energy of `verletnbody`. [`charges.py`](../benchmarks/charges.py) has all the numbers.
 
 ## Molten salts
 
