@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.1] - 2026-12-28
+## [0.2.1] - 2026-12-29
 
 The last version with this name. The library is now `nbodynamics`.
 
