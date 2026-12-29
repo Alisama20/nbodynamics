@@ -11,12 +11,12 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.spatial.transform import Rotation
 
-from verletnbody.bonds import Angles, Bonds, Torsions
-from verletnbody.charges import Coulomb
-from verletnbody.crystals import crystal
-from verletnbody.forces import Array, Force, Indices, LennardJones
-from verletnbody.simulation import Simulation
-from verletnbody.units import COULOMB
+from nbodynamics.bonds import Angles, Bonds, Torsions
+from nbodynamics.charges import Coulomb
+from nbodynamics.crystals import crystal
+from nbodynamics.forces import Array, Force, Indices, LennardJones
+from nbodynamics.simulation import Simulation
+from nbodynamics.units import COULOMB
 
 __all__ = ["MOLECULES", "Liquid", "Molecule", "liquid"]
 
@@ -193,7 +193,7 @@ def liquid(
     --------
     Water at 298 K, with a step of 2 fs:
 
-    >>> from verletnbody import BOLTZMANN, FEMTOSECOND, Langevin, Simulation
+    >>> from nbodynamics import BOLTZMANN, FEMTOSECOND, Langevin, Simulation
     >>> water = liquid({"SPC/E": 64}, density=0.997, seed=1)
     >>> bath = Langevin(298 * BOLTZMANN, friction=0.05)
     >>> simulation = Simulation(

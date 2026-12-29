@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from verletnbody.forces import Array, Indices, Pairwise, Result
-from verletnbody.tree import add_gravity
+from nbodynamics.forces import Array, Indices, Pairwise, Result
+from nbodynamics.tree import add_gravity
 
 __all__ = ["Gravity"]
 
@@ -21,7 +21,7 @@ class Gravity(Pairwise):
     Parameters
     ----------
     constant
-        Constant :math:`G` in the units of the simulation. :data:`verletnbody.GRAVITY` is
+        Constant :math:`G` in the units of the simulation. :data:`nbodynamics.GRAVITY` is
         the one for astronomical units, days and solar masses.
     softening
         Length :math:`b`. It avoids the very strong forces between two particles that pass
@@ -31,7 +31,7 @@ class Gravity(Pairwise):
         advance of its closest point. It adds
         :math:`-3 G^2 m_i m_j (m_i + m_j) / (c r)^2` to the energy (Nobili and Roxburgh,
         1986). The orbit turns as it should, but the time to go around it has an error of
-        the same size as the effect. :data:`verletnbody.LIGHT` is the value in astronomical
+        the same size as the effect. :data:`nbodynamics.LIGHT` is the value in astronomical
         units per day.
     tolerance
         Error of the forces over their typical value, for many bodies. The bodies that are

@@ -10,7 +10,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from verletnbody import GRAVITY, Gravity, Simulation
+from nbodynamics import GRAVITY, Gravity, Simulation
 
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
 YEAR = 365.25

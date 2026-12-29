@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 
-from verletnbody import Gravity, Simulation
+from nbodynamics import Gravity, Simulation
 
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
 STARS, DARK = 3000, 2200  # in each galaxy

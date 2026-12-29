@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from verletnbody import (
+from nbodynamics import (
     BOLTZMANN,
     COULOMB,
     FEMTOSECOND,

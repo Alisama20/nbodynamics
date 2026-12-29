@@ -9,7 +9,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from verletnbody import (
+from nbodynamics import (
     BAR,
     BOLTZMANN,
     COULOMB,

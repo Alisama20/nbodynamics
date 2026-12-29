@@ -8,7 +8,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike
 
-from verletnbody.forces import Array
+from nbodynamics.forces import Array
 
 __all__ = [
     "GRAVITY",

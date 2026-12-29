@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from verletnbody.forces import Array, Indices, Result
+from nbodynamics.forces import Array, Indices, Result
 
 __all__ = ["add_gravity"]
 

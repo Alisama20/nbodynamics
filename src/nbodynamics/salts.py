@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 
-from verletnbody.forces import Array, Indices, Shifted
+from nbodynamics.forces import Array, Indices, Shifted
 
 __all__ = ["SALTS", "TosiFumi"]
 
@@ -78,8 +78,8 @@ class TosiFumi(Shifted):
     Common salt at 1500 K, with the constants for these units:
 
     >>> import numpy as np
-    >>> from verletnbody import BOLTZMANN, COULOMB, FEMTOSECOND
-    >>> from verletnbody import Coulomb, Langevin, Simulation, crystal
+    >>> from nbodynamics import BOLTZMANN, COULOMB, FEMTOSECOND
+    >>> from nbodynamics import Coulomb, Langevin, Simulation, crystal
     >>> solid = crystal("rock salt", cells=3, spacing=6.6)
     >>> charges = np.where(solid.kinds == 0, 1, -1)
     >>> ions = TosiFumi("NaCl", charges, cutoff=9.0)

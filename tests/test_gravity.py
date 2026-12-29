@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from verletnbody import Gravity, Simulation
+from nbodynamics import Gravity, Simulation
 
 rng = np.random.default_rng(11)
 COUNT = 3200  # enough to use the groups

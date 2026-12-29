@@ -11,8 +11,8 @@ from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from verletnbody.forces import Array, Force, Neighbours, Result, add_forces
-from verletnbody.rigid import Rigid
+from nbodynamics.forces import Array, Force, Neighbours, Result, add_forces
+from nbodynamics.rigid import Rigid
 
 __all__ = ["Langevin", "Simulation", "Trajectory"]
 
@@ -191,7 +191,7 @@ class Simulation:
     A planet around a star:
 
     >>> import numpy as np
-    >>> from verletnbody import Gravity
+    >>> from nbodynamics import Gravity
     >>> sun_and_planet = Simulation(
     ...     [[0, 0], [1, 0]], [[0, 0], [0, 1]], [1, 1e-9], Gravity(), order=4
     ... )

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from verletnbody import crystal, mean_square_displacement, radial_distribution
+from nbodynamics import crystal, mean_square_displacement, radial_distribution
 
 
 @pytest.mark.parametrize("ndim", [1, 2, 3])

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 
-from verletnbody.forces import Array, Force, Result
+from nbodynamics.forces import Array, Force, Result
 
 __all__ = ["Angles", "Bonds", "Torsions"]
 

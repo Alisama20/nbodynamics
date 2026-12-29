@@ -3,7 +3,7 @@ requires = ["hatchling>=1.26", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
-name = "verletnbody"
+name = "nbodynamics"
 description = "Molecular dynamics and gravity with symplectic integrators"
 requires-python = ">=3.11"
 license = "MIT"
@@ -37,15 +37,15 @@ dynamic = ["readme", "version"]
 examples = ["matplotlib>=3.8", "pillow>=10"]
 
 [project.urls]
-Source = "https://github.com/Alisama20/verletnbody"
-Issues = "https://github.com/Alisama20/verletnbody/issues"
-Changelog = "https://github.com/Alisama20/verletnbody/blob/main/CHANGELOG.md"
+Source = "https://github.com/Alisama20/nbodynamics"
+Issues = "https://github.com/Alisama20/nbodynamics/issues"
+Changelog = "https://github.com/Alisama20/nbodynamics/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = ["mypy>=1.13", "pytest>=8", "pytest-cov>=6", "ruff>=0.9"]
 
 [tool.hatch.version]
-path = "src/verletnbody/__init__.py"
+path = "src/nbodynamics/__init__.py"
 
 # PyPI does not resolve relative links, so they point to the tag of the release.
 [tool.hatch.metadata.hooks.fancy-pypi-readme]
@@ -54,11 +54,11 @@ fragments = [{ path = "README.md" }]
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = '(\]\(|src=")(docs/images/)'
-replacement = '\1https://raw.githubusercontent.com/Alisama20/verletnbody/v$HFPR_VERSION/\2'
+replacement = '\1https://raw.githubusercontent.com/Alisama20/nbodynamics/v$HFPR_VERSION/\2'
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = '\]\((?!https?://|#)'
-replacement = '](https://github.com/Alisama20/verletnbody/blob/v$HFPR_VERSION/'
+replacement = '](https://github.com/Alisama20/nbodynamics/blob/v$HFPR_VERSION/'
 
 [tool.hatch.build.targets.sdist]
 include = ["src", "tests", "examples", "benchmarks", "docs/method.md", "CHANGELOG.md", "CITATION.cff"]
@@ -69,7 +69,7 @@ testpaths = ["src", "tests"]
 filterwarnings = ["error"]
 
 [tool.coverage.run]
-source = ["verletnbody"]
+source = ["nbodynamics"]
 branch = true
 
 [tool.coverage.report]
@@ -77,7 +77,7 @@ fail_under = 95
 
 [tool.mypy]
 strict = true
-packages = ["verletnbody"]
+packages = ["nbodynamics"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]

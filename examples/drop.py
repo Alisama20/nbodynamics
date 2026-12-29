@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 
-from verletnbody import BOLTZMANN, FEMTOSECOND, Langevin, Simulation, liquid
+from nbodynamics import BOLTZMANN, FEMTOSECOND, Langevin, Simulation, liquid
 
 IMAGE = Path(__file__).parent.parent / "docs" / "images" / "drop.gif"
 

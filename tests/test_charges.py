@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.special import erfc
 
-from verletnbody import Coulomb, LennardJones, Simulation, crystal
+from nbodynamics import Coulomb, LennardJones, Simulation, crystal
 
 rng = np.random.default_rng(5)
 BOX = np.array([7.0, 8.0, 9.0])

@@ -8,7 +8,7 @@ from scipy.fft import irfft, next_fast_len, rfft
 from scipy.spatial import cKDTree
 from scipy.special import gamma
 
-from verletnbody.forces import Array
+from nbodynamics.forces import Array
 
 __all__ = ["mean_square_displacement", "radial_distribution"]
 

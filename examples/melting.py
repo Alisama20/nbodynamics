@@ -11,7 +11,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 from scipy.spatial import cKDTree
 
-from verletnbody import Langevin, LennardJones, Simulation
+from nbodynamics import Langevin, LennardJones, Simulation
 
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
 BOX = 44.0

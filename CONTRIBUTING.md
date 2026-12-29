@@ -5,8 +5,8 @@
 With [uv](https://docs.astral.sh/uv/):
 
 ```bash
-git clone https://github.com/Alisama20/verletnbody
-cd verletnbody
+git clone https://github.com/Alisama20/nbodynamics
+cd nbodynamics
 uv sync --all-extras
 ```
 

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from verletnbody import (
+from nbodynamics import (
     BOLTZMANN,
     FEMTOSECOND,
     Angles,

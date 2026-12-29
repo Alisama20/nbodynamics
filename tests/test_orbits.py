@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from verletnbody import (
+from nbodynamics import (
     GRAVITY,
     PLANETS,
     Gravity,
