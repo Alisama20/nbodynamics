@@ -120,3 +120,26 @@ def test_wrong_charges():
         Coulomb(charges, tolerance=0.1)
     with pytest.raises(ValueError, match="more than half of the box"):
         Coulomb(charges, cutoff=4).evaluate(x, masses, BOX)
+
+
+def test_pairs_that_are_left_out_of_a_periodic_box():
+    x, charges, masses = ions()
+    pairs = np.array([[0, 1], [5, 3], [0, 9]])
+    energy, forces = slow_sum(x, charges, BOX)[:2]
+    for i, j in pairs:
+        apart = x[i] - x[j]
+        apart -= BOX * np.rint(apart / BOX)
+        r = np.linalg.norm(apart)
+        energy -= charges[i] * charges[j] / r
+        forces[i] -= charges[i] * charges[j] * apart / r**3
+        forces[j] += charges[i] * charges[j] * apart / r**3
+    result = Coulomb(charges, tolerance=1e-8, exclude=pairs).evaluate(x, masses, BOX)
+    assert result.energy == pytest.approx(energy, rel=1e-6)
+    np.testing.assert_allclose(result.forces, forces, atol=1e-6 * np.abs(forces).max())
+    # The virial is still the derivative of the energy with the size.
+    h = 1e-5
+    change = [
+        Coulomb(charges, tolerance=1e-8, exclude=pairs).evaluate(x * s, masses, BOX * s).energy
+        for s in (1 - h, 1 + h)
+    ]
+    assert result.virial == pytest.approx((change[0] - change[1]) / (2 * h), rel=1e-4)

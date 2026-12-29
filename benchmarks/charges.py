@@ -104,8 +104,15 @@ def water():
     for (positions, oxygen, box), (plain, tail, _, charged) in zip(boxes(), NIST, strict=True):
         molecules, masses = len(positions) // 3, np.ones(len(positions))
         charges = np.where(oxygen, -2, 1) * 0.4238
+        # The atoms of a molecule do not act on each other.
+        first = 3 * np.arange(molecules)[:, None, None]
+        inside = np.add(first, [[0, 1], [0, 2], [1, 2]]).reshape(-1, 2)
         force = LennardJones(
-            np.where(oxygen, EPSILON, 0), np.where(oxygen, SIGMA, 0), cutoff=10.0, smooth=False
+            np.where(oxygen, EPSILON, 0),
+            np.where(oxygen, SIGMA, 0),
+            cutoff=10.0,
+            smooth=False,
+            exclude=inside,
         )
         # Take out the constant that moves each pair to zero at the cutoff.
         result = force.evaluate(positions, masses, box)
@@ -116,12 +123,8 @@ def water():
         mean = 2 / 3 * np.pi * molecules**2 / np.prod(box) * 10**3
         beyond = 3 * molecules * force.tail(3 * molecules / np.prod(box))[0]
         atoms = result.energy + beyond + (near - mean) * level
-        # The atoms of a molecule do not act on each other.
-        energy = Coulomb(charges, CHARGE, tolerance=1e-8).evaluate(positions, masses, box).energy
-        groups, parts = positions.reshape(-1, 3, 3), charges.reshape(-1, 3)
-        for a, b in ((0, 1), (0, 2), (1, 2)):
-            r = np.linalg.norm(nearest(groups[:, a] - groups[:, b], box), axis=1)
-            energy -= CHARGE * np.sum(parts[:, a] * parts[:, b] / r)
+        electric = Coulomb(charges, CHARGE, tolerance=1e-8, exclude=inside)
+        energy = electric.evaluate(positions, masses, box).energy
         whole = charged + missing(positions, charges, box)
         numbers = atoms, plain + tail, energy, charged, whole
         print(f"  {molecules:9d}  " + "  ".join(f"{value / 1000:9.3f}" for value in numbers))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy.fft import irfftn, next_fast_len, rfftn
-from scipy.special import erfc
+from scipy.special import erf, erfc
 
 from verletnbody.forces import Array, Indices, Pairwise, Result, check_count
 
@@ -32,6 +32,9 @@ class Coulomb(Pairwise):
         but not the result. By default it is chosen from the density.
     tolerance
         Error of the forces in a periodic box, over their typical value in a dense salt.
+    exclude
+        Pairs of particles that do not feel this force, with one row per pair, such as the
+        atoms of the same molecule. Their images in a periodic box still do.
 
     Examples
     --------
@@ -54,8 +57,9 @@ class Coulomb(Pairwise):
         constant: float = 1.0,
         cutoff: float | None = None,
         tolerance: float = 1e-4,
+        exclude: ArrayLike | None = None,
     ) -> None:
-        super().__init__(np.inf if cutoff is None else cutoff)
+        super().__init__(np.inf if cutoff is None else cutoff, exclude)
         if not 1e-12 <= tolerance <= 1e-2:
             raise ValueError(f"the tolerance must be from 1e-12 to 1e-2, got {tolerance}")
         self.charges = np.asarray(charges, dtype=np.float64)
@@ -104,11 +108,26 @@ class Coulomb(Pairwise):
         forces -= masses[:, None] / masses.sum() * forces.sum(axis=0)
         itself = self._screening / np.sqrt(np.pi) * float(self.charges @ self.charges)
         background = -np.pi / 2 * self.charges.sum() ** 2 / self._screening**2 / np.prod(box)
-        return Result(
-            self.constant * forces,
-            self.constant * (energy - itself + float(background)),
-            self.constant * (virial + 3 * float(background)),
-        )
+        energy += float(background) - itself
+        virial += 3 * float(background)
+        if self.exclude is not None:
+            # The mesh has all the pairs, so the ones that are left out are subtracted.
+            i, j = self.exclude.pairs.T
+            apart = positions[i] - positions[j]
+            apart -= box * np.rint(apart / box)
+            squares = np.einsum("pk,pk->p", apart, apart)
+            distance = np.sqrt(squares)
+            bare = self.charges[i] * self.charges[j] / distance
+            cloud = 2 * self._screening / np.sqrt(np.pi) * np.exp(-(self._screening**2) * squares)
+            part = bare * erf(self._screening * distance)
+            strength = part / squares - bare * cloud / distance
+            energy -= float(np.sum(part))
+            virial -= float(strength @ squares)
+            for k in range(3):
+                push = strength * apart[:, k]
+                forces[:, k] -= np.bincount(i, push, len(forces))
+                forces[:, k] += np.bincount(j, push, len(forces))
+        return Result(self.constant * forces, self.constant * energy, self.constant * virial)
 
 
 class _Mesh:

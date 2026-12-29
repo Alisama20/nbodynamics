@@ -43,7 +43,7 @@ whose value and force are zero at $`r_c`$. With `smooth=False` the last term is 
 \Delta p = -\frac{2\pi}{3}\rho^2\int_{r_c}^\infty U'\,r^3dr.
 ```
 
-For two different atoms, $`\varepsilon`$ is the geometric mean and $`\sigma`$ the mean of the ones of each atom, the rule of Lorentz and Berthelot. Several forces with a cutoff use the same list and the same distances.
+For two different atoms, $`\varepsilon`$ is the geometric mean and $`\sigma`$ the mean of the ones of each atom, the rule of Lorentz and Berthelot. Several forces with a cutoff use the same list and the same distances. The pairs are added some 8000 at a time, so that they stay in the cache of the processor.
 
 **Gravity.** The main effect of general relativity on an orbit is that it turns. The energy
 
@@ -141,6 +141,68 @@ A density needs some 500 ions: with 216 it is 1.4 % too high ([`box_size.py`](..
 
 **Units.** With electronvolts, ångströms and atomic masses, the unit of time is $`\text{Å}\sqrt{\text{u}/\text{eV}} = 10.18`$ fs. The constants `COULOMB`, `BOLTZMANN`, `FEMTOSECOND` and `BAR` are for these units.
 
+## Molecules
+
+**Springs.** `Bonds` and `Angles` have the energies $`\tfrac{k}{2}(r - r_0)^2`$ and $`\tfrac{k}{2}(\theta - \theta_0)^2`$, and `Torsions` has $`\sum_n c_n \cos^n\varphi`$. The atoms of the same molecule usually do not act on each other with the other forces. `exclude` has the pairs to leave out. The mesh of the charges cannot leave them out, so the part of the clouds is subtracted, $`k\,q_iq_j\,\mathrm{erf}(\alpha r)/r`$ for each pair.
+
+**Fixed distances.** The bond of oxygen and hydrogen vibrates with a period of some 10 fs, so it needs a step of 0.5 or 1 fs. Most models of water keep its distances fixed, and the step can be 2 fs. The algorithm is RATTLE [13], which is velocity Verlet with one more force for each fixed distance, along the line between both atoms:
+
+```math
+\mathbf{r}_i(h) = \tilde{\mathbf{r}}_i + \frac{1}{m_i} \sum_j \lambda_{ij} \, \mathbf{r}_{ij}(0), \qquad |\mathbf{r}_i(h) - \mathbf{r}_j(h)| = d_{ij},
+```
+
+with $`\tilde{\mathbf{r}}`$ the positions without it. The unknowns $`\lambda`$ of each molecule come from Newton's method, until the relative error of the distances is below 1e-12. It takes some 3 iterations, for all the molecules at the same time. At the end of the step, the velocities lose the part that changes the distances. The step is still symplectic and can go back, so the orders 4, 6 and 8 also work. The heat bath acts in the middle of the step, on velocities that keep the distances [14].
+
+Each fixed distance takes out one degree of freedom from the temperature. The forces that keep them are part of the pressure. At each saved frame they come from the condition that the acceleration does not change the distances, and not from the last step. Four atoms in a plane cannot have all their distances fixed, because then the equations do not have one solution. That is why the nitrate ion moves on springs.
+
+**Water at 298 K** and 0.997 g/cm³, with 216 molecules, 14 runs of 200 ps ([`water.py`](../benchmarks/water.py)). SPC/E [15] is rigid, and SPC/Fw [16] has springs:
+
+| | SPC/E | Published | SPC/Fw | Published | Measured |
+|---|---|---|---|---|---|
+| Diffusion (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 [19] | 2.37 ± 0.03 | 2.72 [19] | 2.30 [19] |
+| The same, with the temperature of [19] | | | 2.78 ± 0.02 | 2.72 [19] | |
+| Dielectric constant | 74 ± 4 | 71.5 [20] | 78 ± 4 | | 78.4 |
+| First peak between two oxygens: height, and distance (Å) | 3.0 at 2.73 | | 3.2 at 2.73 | | 2.57 at 2.80 [23] |
+
+The diffusion is slower in a small periodic box. It has the correction of Yeh and Hummer [18], and the published one too.
+
+**The temperature of a spring.** Why is the diffusion of SPC/Fw 13 % below the published one? The velocities at the end of a step are not exact. In a spring of frequency $`\omega`$ they have only a part $`1 - h^2\omega^2/4`$ of the kinetic energy [22]. With a step of 1 fs, a bond with a period of 10 fs shows a temperature 10 % too low, and all the water shows 290 K when it is at 298 K. The positions are right, and also the bath of this library, because it does not look at the temperature. But the thermostat of [19] pushes until these velocities show 298 K, with the same step. Then the water is really at 307 K.
+
+How much faster is it there? Three answers, against the published 2.72:
+
+- This library at 307 K: 2.78 ± 0.02.
+- OpenMM at 307 K, in 9 ns: 2.85 ± 0.03. At 298 K it gives 2.37 ± 0.06, as this library.
+- My value at 298 K, with the activation energy that [19] publishes (3.80 kcal/mol): 2.78 ± 0.04.
+
+So this explains the difference, and what remains is some 2 to 5 % in the other direction.
+
+So with springs, `Trajectory.temperature` is a bit low, and the pressure too. The error is four times smaller with half the step.
+
+**The same forces as another program.** With the same positions, the forces on the atoms of water and of molten nitrates are the ones of [OpenMM](https://openmm.org), with a difference below 1 in 10,000 ([`another_program.py`](../benchmarks/another_program.py)). The CI checks it.
+
+**Molten nitrates.** The potential of Anagnostopoulos et al. [21, 24] for solar salt has charges, Lennard-Jones, and springs inside the nitrate. I looked for the density without pressure, with boxes of 600 atoms ([`solar_salt.py`](../benchmarks/solar_salt.py)):
+
+| Density (g/cm³) | Simulated | Measured [25, 26] | Difference |
+|---|---|---|---|
+| NaNO₃ at 673 K | 1.757 ± 0.003 | 1.839 | -4.4 % |
+| KNO₃ at 673 K | 1.703 ± 0.002 | 1.824 | -6.6 % |
+| Solar salt at 573 K | 1.798 ± 0.004 | 1.899 | -5.3 % |
+| Solar salt at 673 K | 1.739 ± 0.005 | 1.836 | -5.3 % |
+| Solar salt at 823 K | 1.639 ± 0.006 | 1.740 | -5.8 % |
+
+The authors of the potential find 1.86 in NaNO₃ at 673 K, as the measurements, and I could not repeat it. OpenMM at constant pressure, with 1500 atoms, gives 1.759 ± 0.003 in NaNO₃ and 1.739 ± 0.002 in solar salt, the same as this library. If the sizes of two different atoms are joined with the geometric mean, that is what LAMMPS does if nobody says another thing, it goes up to 1.786 ± 0.003, so this is not all of it.
+
+The ions of this potential are too slow:
+
+| At 673 K | This library | OpenMM | Measured |
+|---|---|---|---|
+| Conductivity of NaNO₃ (S/cm) | 0.48 ± 0.03 | 0.51 ± 0.03 | 1.38 [25] |
+| Conductivity of KNO₃ (S/cm) | 0.46 ± 0.03 | 0.44 ± 0.02 | 0.82 [25] |
+| Diffusion in NaNO₃, of the nitrate and the sodium (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | |
+| Diffusion in KNO₃, of the nitrate and the potassium (10⁻⁵ cm²/s) | 0.82 ± 0.03 and 0.88 ± 0.02 | 0.81 ± 0.03 and 0.89 ± 0.03 | |
+
+So use it for the structure, and not for the conductivity. The authors also find diffusions from two to four times lower than the measured ones [24]. At this temperature they give 0.82 in KNO₃, as here, but 1.76 in NaNO₃, and I do not know why it is so different. The OpenMM runs have the same 600 atoms and last 2 ns. In both, the diffusion is the slope between 5 and 20 ps. From 1 to 5 ps it looks 8 to 19 % faster, because the ions still move among the same neighbours.
+
 ## Heat bath
 
 The velocities follow the equation of Langevin, with friction $`\gamma`$ and random kicks. In the middle of each step, they change by the exact solution of that part:
@@ -153,7 +215,7 @@ This order of the parts has very small errors in the averages that depend on the
 
 ## Measurements
 
-- **Temperature:** $`k_BT = 2K/N_f`$, with $`N_f`$ the number of degrees of freedom. In a periodic box the motion of the centre of mass is taken out.
+- **Temperature:** $`k_BT = 2K/N_f`$, with $`N_f`$ the number of degrees of freedom. In a periodic box the motion of the centre of mass is taken out, and each fixed distance takes out one.
 - **Pressure:** $`p = \left(N k_BT + \tfrac{1}{d}\sum_{i<j}\mathbf r_{ij}\cdot\mathbf F_{ij}\right)/V`$ in $`d`$ dimensions.
 - **Diffusion:** the slope of the mean square displacement, $`\langle|\mathbf r(t) - \mathbf r(0)|^2\rangle \to 2dDt`$. The average is over all the pairs of frames with the same separation, with a Fourier transform.
 
@@ -184,3 +246,17 @@ The rest is relativity, the asteroids and the Moon.
 10. J. L. Aragones, E. Sanz, C. Valeriani and C. Vega, *Calculation of the melting point of alkali halides by means of computer simulations*, J. Chem. Phys. **137**, 104507 (2012).
 11. W. Dehnen, *A hierarchical O(N) force calculation algorithm*, J. Comput. Phys. **179**, 27 (2002).
 12. W. Dehnen, *A fast multipole method for stellar dynamics*, Comput. Astrophys. Cosmol. **1**, 1 (2014).
+13. H. C. Andersen, *Rattle: a "velocity" version of the Shake algorithm for molecular dynamics calculations*, J. Comput. Phys. **52**, 24 (1983).
+14. B. Leimkuhler and C. Matthews, *Efficient molecular dynamics using geodesic integration and solvent-solute splitting*, Proc. R. Soc. A **472**, 20160138 (2016).
+15. H. J. C. Berendsen, J. R. Grigera and T. P. Straatsma, *The missing term in effective pair potentials*, J. Phys. Chem. **91**, 6269 (1987).
+16. Y. Wu, H. L. Tepper and G. A. Voth, *Flexible simple point-charge water model with improved liquid-state properties*, J. Chem. Phys. **124**, 024503 (2006).
+17. W. L. Jorgensen et al., *Comparison of simple potential functions for simulating liquid water*, J. Chem. Phys. **79**, 926 (1983).
+18. I.-C. Yeh and G. Hummer, *System-size dependence of diffusion coefficients and viscosities from molecular dynamics simulations with periodic boundary conditions*, J. Phys. Chem. B **108**, 15873 (2004).
+19. Z. A. Piskulich and W. H. Thompson, *Examining the role of different molecular interactions on activation energies and activation volumes in liquid water*, J. Chem. Theory Comput. **17**, 2659 (2021).
+20. O. Gereben and L. Pusztai, *On the accurate calculation of the dielectric constant from molecular dynamics simulations: the case of SPC/E and SWM4-DP water*, Chem. Phys. Lett. **507**, 80 (2011).
+21. A. Anagnostopoulos, A. Alexiadis and Y. Ding, *Molecular dynamics simulation of solar salt (NaNO3-KNO3) mixtures*, Sol. Energy Mater. Sol. Cells **200**, 109897 (2019).
+22. R. L. Davidchack, *Discretization errors in molecular dynamics simulations with deterministic and stochastic thermostats*, J. Comput. Phys. **229**, 9323 (2010).
+23. L. B. Skinner et al., *Benchmark oxygen-oxygen pair-distribution function of ambient water from x-ray diffraction measurements with a wide Q-range*, J. Chem. Phys. **138**, 074506 (2013).
+24. A. Anagnostopoulos, *Fundamental understanding of the interfacial behavior of molten salt based nanosuspensions*, [PhD thesis, University of Birmingham (2020)](https://etheses.bham.ac.uk/id/eprint/10635/), tables 5.1 and 5.3 and figure 5.7.
+25. G. J. Janz et al., *Molten salts: volume 1*, [NSRDS-NBS 15 (1968)](https://doi.org/10.6028/NBS.NSRDS.15), for the pure salts.
+26. A. B. Zavoico, *Solar power tower design basis document*, [SAND2001-2100 (2001)](https://doi.org/10.2172/786629), for solar salt.

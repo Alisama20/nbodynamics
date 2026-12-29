@@ -24,6 +24,9 @@ class Result(NamedTuple):
     virial: float
 
 
+BLOCK = 2**13  # pairs of particles that are added at the same time
+
+
 class Force(ABC):
     """Something that pushes the particles."""
 
@@ -42,13 +45,40 @@ class Force(ABC):
         """
 
 
+class Exclude:
+    """Pairs of particles that do not feel a force."""
+
+    def __init__(self, pairs: ArrayLike) -> None:
+        rows = np.asarray(pairs, dtype=np.intp)
+        if rows.ndim != 2 or rows.shape[1] != 2:
+            raise ValueError(f"exclude must have two columns, got shape {rows.shape}")
+        self.pairs = np.unique(np.sort(rows, axis=1), axis=0)
+        both = np.concatenate([self.pairs, self.pairs[:, ::-1]])
+        self._first, self._second = both[np.argsort(both[:, 0], kind="stable")].T
+        self.key = self.pairs.tobytes()
+
+    def has(self, pairs: Indices, count: int) -> NDArray[np.bool_]:
+        """Tell which pairs are here. The first particle of each one has the lowest number."""
+        if len(self.pairs) and self.pairs.max() >= count:
+            raise ValueError(f"exclude has the particle {self.pairs.max()}, and there are {count}")
+        return np.isin(pairs @ [count, 1], self.pairs @ [count, 1])
+
+    def rows(self, block: Indices) -> tuple[Indices, Indices]:
+        """Find the pairs whose first particle is in a sorted block, and its place there."""
+        place = np.searchsorted(block, self._first)
+        here = place < len(block)
+        here[here] = block[place[here]] == self._first[here]
+        return place[here], self._second[here]
+
+
 class Neighbours:
     """Pairs of particles that are close to each other.
 
     The list includes a margin. It is valid until a particle has moved by half of it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, exclude: Exclude | None = None) -> None:
+        self._exclude = exclude
         self._pairs: tuple[Indices, Indices] | None = None
         self._reference: Array | None = None
         self._box: Array | None = None
@@ -57,6 +87,9 @@ class Neighbours:
     def find(self, positions: Array, box: Array | None, reach: float) -> tuple[Indices, Indices]:
         """Pairs that can be closer than a distance."""
         margin = 0.1 * reach
+        if box is not None:
+            # In a small box, the margin is what fits. Without it, the list is for one step.
+            margin = max(min(margin, float(box.min()) / 2 - reach), 0.0)
         known = self._reference
         if (
             self._pairs is not None
@@ -72,14 +105,14 @@ class Neighbours:
         if box is None:
             tree = cKDTree(positions)
         else:
-            far = min(far, float(box.min()) / 2)
             wrapped = positions % box
             tree = cKDTree(np.where(wrapped < box, wrapped, 0), boxsize=box)
         pairs = tree.query_pairs(far, output_type="ndarray")
+        if self._exclude is not None:
+            pairs = pairs[~self._exclude.has(pairs, len(positions))]
         pairs = pairs[np.argsort(pairs[:, 0], kind="stable")]  # in order, memory is faster
         self._pairs = pairs[:, 0].copy(), pairs[:, 1].copy()
-        # If the margin did not fit in the box, the list is valid only for these positions.
-        self._reference = positions.copy() if far >= reach + margin else None
+        self._reference = positions.copy()
         self._box, self._reach = box, reach
         return self._pairs
 
@@ -87,11 +120,12 @@ class Neighbours:
 class Pairwise(Force):
     """Force along the line between two particles, which depends on their distance."""
 
-    def __init__(self, cutoff: float = np.inf) -> None:
+    def __init__(self, cutoff: float = np.inf, exclude: ArrayLike | None = None) -> None:
         if not cutoff > 0:
             raise ValueError(f"the cutoff must be positive, got {cutoff}")
         self.cutoff = float(cutoff)
-        self._neighbours = Neighbours()
+        self.exclude = None if exclude is None else Exclude(exclude)
+        self._neighbours: dict[bytes, Neighbours] = {}
 
     @abstractmethod
     def profile(
@@ -135,10 +169,13 @@ class Pairwise(Force):
         everyone = np.arange(len(positions))
         separation = [column[block, None] - column for column in positions.T]
         squares = np.sum([column * column for column in separation], axis=0)
-        itself = np.arange(len(block)), block
-        squares[itself] = 1.0
+        rows, columns = np.arange(len(block)), block
+        if self.exclude is not None:
+            some, others = self.exclude.rows(block)
+            rows, columns = np.append(rows, some), np.append(columns, others)
+        squares[rows, columns] = 1.0
         values, strength = self.profile(squares, block[:, None], everyone, masses)
-        values[itself] = strength[itself] = 0.0
+        values[rows, columns] = strength[rows, columns] = 0.0
         forces = np.stack(
             [np.einsum("ij,ij->i", strength, column) for column in separation], axis=1
         )
@@ -147,13 +184,17 @@ class Pairwise(Force):
 
 def add_forces(
     forces: Sequence[Force],
-    neighbours: Neighbours,
+    neighbours: dict[bytes, Neighbours],
     positions: Array,
     masses: Array,
     box: Array | None,
 ) -> Result:
-    """Add several forces. The ones with a cutoff share the distances between the particles."""
-    near: list[tuple[Pairwise, float]] = []
+    """Add several forces.
+
+    The ones with a cutoff that leave out the same pairs share the distances between the
+    particles. Each group of them has its list of neighbours.
+    """
+    near: dict[bytes, list[tuple[Pairwise, float]]] = {}
     parts: list[Result | None] = []
     for force in forces:
         if not isinstance(force, Pairwise):
@@ -166,11 +207,14 @@ def add_forces(
             )
         parts.append(force.beyond(positions, masses, box))
         if np.isfinite(reach):
-            near.append((force, reach))
+            key = b"" if force.exclude is None else force.exclude.key
+            near.setdefault(key, []).append((force, reach))
         else:
             parts.append(force.add_all(positions, masses))
-    if near:
-        parts.append(_add_near(near, neighbours, positions, masses, box))
+    for key, group in near.items():
+        if key not in neighbours:
+            neighbours[key] = Neighbours(group[0][0].exclude)
+        parts.append(_add_near(group, neighbours[key], positions, masses, box))
     total, energy, virial = np.zeros_like(positions), 0.0, 0.0
     for part in parts:
         if part is not None:
@@ -188,31 +232,38 @@ def _add_near(
     box: Array | None,
 ) -> Result:
     longest = max(reach for _, reach in forces)
-    i, j = neighbours.find(positions, box, longest)
-    count, ndim = positions.shape
-    # One coordinate at a time is faster than arrays with several columns.
-    separation = [positions[:, k].take(i) - positions[:, k].take(j) for k in range(ndim)]
-    if box is not None:
-        for column, length in zip(separation, box, strict=True):
-            column -= length * np.rint(column / length)
-    squares = np.sum([column * column for column in separation], axis=0)
-    near = np.flatnonzero(squares < longest**2)
-    i, j, squares = i.take(near), j.take(near), squares.take(near)
-    energy, strength = 0.0, np.zeros(len(squares))
-    for force, reach in forces:
-        if reach == longest:
-            values, push = force.profile(squares, i, j, masses)
-            strength += push
-        else:
-            part = np.flatnonzero(squares < reach**2)
-            values, push = force.profile(squares.take(part), i.take(part), j.take(part), masses)
-            strength[part] += push
-        energy += float(np.sum(values))
-    total = np.empty_like(positions)
-    for k, column in enumerate(separation):
-        push = strength * column.take(near)
-        total[:, k] = np.bincount(i, push, count) - np.bincount(j, push, count)
-    return Result(total, energy, float(strength @ squares))
+    first, second = neighbours.find(positions, box, longest)
+    count = len(positions)
+    # One coordinate at a time is faster than arrays with several columns, and also some pairs
+    # at a time, so that they fit in the cache.
+    columns = list(positions.T.copy())
+    total = np.zeros_like(positions)
+    energy = virial = 0.0
+    size = max(BLOCK, 4 * count)
+    for start in range(0, len(first), size):
+        i, j = first[start : start + size], second[start : start + size]
+        separation = [column.take(i) - column.take(j) for column in columns]
+        if box is not None:
+            for column, length in zip(separation, box, strict=True):
+                column -= length * np.rint(column / length)
+        squares = np.sum([column * column for column in separation], axis=0)
+        near = np.flatnonzero(squares < longest**2)
+        i, j, squares = i.take(near), j.take(near), squares.take(near)
+        strength = np.zeros(len(squares))
+        for force, reach in forces:
+            if reach == longest:
+                values, push = force.profile(squares, i, j, masses)
+                strength += push
+            else:
+                part = np.flatnonzero(squares < reach**2)
+                values, push = force.profile(squares.take(part), i.take(part), j.take(part), masses)
+                strength[part] += push
+            energy += float(np.sum(values))
+        for k, column in enumerate(separation):
+            push = strength * column.take(near)
+            total[:, k] += np.bincount(i, push, count) - np.bincount(j, push, count)
+        virial += float(strength @ squares)
+    return Result(total, energy, virial)
 
 
 class Shifted(Pairwise):
@@ -228,10 +279,19 @@ class Shifted(Pairwise):
         Distance from which there is no force.
     smooth
         If true, the force is also zero at the cutoff.
+    exclude
+        Pairs of particles that do not feel the force.
     """
 
-    def __init__(self, kinds: Indices | None, number: int, cutoff: float, smooth: bool) -> None:
-        super().__init__(cutoff)
+    def __init__(
+        self,
+        kinds: Indices | None,
+        number: int,
+        cutoff: float,
+        smooth: bool,
+        exclude: ArrayLike | None = None,
+    ) -> None:
+        super().__init__(cutoff, exclude)
         self.smooth = smooth
         self._kinds = kinds
         self._number = number
@@ -329,6 +389,9 @@ class LennardJones(Shifted):
         If true, a line is added to the potential so that its value and the force are zero
         at the cutoff. If false, only a constant is added: the force jumps at the cutoff, and
         the energy is not conserved so well.
+    exclude
+        Pairs of particles that do not feel this force, with one row per pair, such as the
+        atoms of the same molecule.
     """
 
     def __init__(
@@ -337,6 +400,7 @@ class LennardJones(Shifted):
         sigma: ArrayLike = 1.0,
         cutoff: float | None = None,
         smooth: bool = True,
+        exclude: ArrayLike | None = None,
     ) -> None:
         self.epsilon = np.asarray(epsilon, dtype=np.float64)
         self.sigma = np.asarray(sigma, dtype=np.float64)
@@ -350,7 +414,7 @@ class LennardJones(Shifted):
         self._depth = np.sqrt(np.outer(depth, depth)).ravel()
         self._size = (np.add.outer(size, size) / 2).ravel() ** 2
         longest = 2.5 * float(size.max()) if cutoff is None else cutoff
-        super().__init__(kinds, len(depth), longest, smooth)
+        super().__init__(kinds, len(depth), longest, smooth, exclude)
 
     def bare(self, squares: Array, pair: Indices | int) -> tuple[Array, Array]:
         """Energy, and force over distance, before the potential is moved."""
@@ -373,6 +437,8 @@ class Pair(Pairwise):
     kinds
         Kind of each particle: 0, 1... If they are given, the function takes two more arrays,
         with the kinds of both particles of each pair.
+    exclude
+        Pairs of particles that do not feel this force, with one row per pair.
 
     Examples
     --------
@@ -398,8 +464,9 @@ class Pair(Pairwise):
         function: Callable[..., tuple[Array, Array]],
         cutoff: float = np.inf,
         kinds: ArrayLike | None = None,
+        exclude: ArrayLike | None = None,
     ) -> None:
-        super().__init__(cutoff)
+        super().__init__(cutoff, exclude)
         self.function = function
         self.kinds = None if kinds is None else np.asarray(kinds, dtype=np.intp)
 

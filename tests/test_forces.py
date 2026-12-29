@@ -2,7 +2,18 @@ import numpy as np
 import pytest
 from scipy.integrate import trapezoid
 
-from verletnbody import Coulomb, External, Gravity, LennardJones, Pair, Simulation, TosiFumi
+from verletnbody import (
+    Angles,
+    Bonds,
+    Coulomb,
+    External,
+    Gravity,
+    LennardJones,
+    Pair,
+    Simulation,
+    Torsions,
+    TosiFumi,
+)
 
 rng = np.random.default_rng(7)
 BOX = np.array([7.0, 8.0, 9.0])
@@ -35,6 +46,11 @@ FORCES = {
     ),
     "charges": Coulomb(np.linspace(-1, 1.5, 20), 1.3),
     "salt": TosiFumi("KBr", np.repeat([1, -1], 10), cutoff=6.0),
+    "lennard-jones without some pairs": LennardJones(exclude=[[0, 1], [7, 3], [19, 0]]),
+    "charges without some pairs": Coulomb(np.ones(20), exclude=[[0, 1], [7, 3], [19, 0]]),
+    "bonds": Bonds([[0, 7], [7, 19], [2, 0]], [3.0, 2.0, 1.0], 1.5),
+    "angles": Angles([[0, 7, 19], [7, 2, 0], [3, 0, 19]], 1.7, [1.0, 2.0, np.pi]),
+    "torsions": Torsions([[0, 7, 19, 2], [3, 0, 7, 4], [5, 19, 0, 7]], [0.5, 1.0, -2.0, 0.7]),
     "trap": External(lambda x: (np.sum(x**2, axis=1), -2 * x)),
 }
 
@@ -179,3 +195,39 @@ def test_wrong_number_of_particles():
     for force in (LennardJones(np.ones(4)), Pair(lambda r, a, b: (r, r), kinds=[0, 1, 0, 1])):
         with pytest.raises(ValueError, match="for 4 particles, and there are 5"):
             force.evaluate(gas(5), np.ones(5), None)
+
+
+def test_pairs_that_are_left_out():
+    x, masses = gas(20), np.ones(20)
+    pairs = np.array([[0, 1], [3, 7], [19, 4], [1, 0]])
+    for make, box in (
+        (lambda exclude: LennardJones(cutoff=3.4, exclude=exclude), BOX),
+        (lambda exclude: LennardJones(cutoff=np.inf, exclude=exclude), None),
+        (lambda exclude: Pair(lambda r: (r**2 / 2, -r), exclude=exclude), None),
+    ):
+        whole, part = (make(e).evaluate(x, masses, box) for e in (None, pairs))
+        energy, forces = 0.0, np.zeros_like(x)
+        for i, j in pairs[:3]:
+            apart = x[i] - x[j]
+            apart = apart if box is None else apart - box * np.rint(apart / box)
+            two = make(None).evaluate(np.array([apart, 0 * apart]), np.ones(2), None)
+            energy += two.energy
+            forces[[i, j]] += two.forces
+        assert part.energy == pytest.approx(whole.energy - energy, rel=1e-11)
+        np.testing.assert_allclose(part.forces, whole.forces - forces, atol=1e-9)
+
+
+def test_forces_that_leave_out_different_pairs():
+    x = gas()
+    one, other = LennardJones(exclude=[[0, 1]]), LennardJones(0.5, exclude=[[2, 3]])
+    both = Simulation(x, 0 * x, 1.0, [one, other], box=BOX).run(0.001, 0)
+    parts = [force.evaluate(x, np.ones(len(x)), BOX).energy for force in (one, other)]
+    assert both.potential[0] == pytest.approx(sum(parts), rel=1e-12)
+
+
+def test_wrong_pairs_to_leave_out():
+    with pytest.raises(ValueError, match="two columns"):
+        LennardJones(exclude=[[0, 1, 2]])
+    x = gas(5)
+    with pytest.raises(ValueError, match="particle 9"):
+        LennardJones(exclude=[[0, 9]]).evaluate(x, np.ones(5), BOX)

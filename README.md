@@ -13,9 +13,10 @@ A small Python library that moves particles, from atoms to planets:
 m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
 ```
 
-- **Forces:** gravity, Lennard-Jones, electric charges, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
+- **Forces:** gravity, Lennard-Jones, electric charges, springs, angles, torsions, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
 - **Symplectic integrators** of order 2, 4, 6 and 8. The error of the energy stays bounded in long simulations.
 - **Molecular dynamics:** periodic boxes, crystals, a heat bath, temperature, pressure, radial distribution, diffusion and conductivity.
+- **Molecules:** boxes of water or solar salt in one line, or of your own molecules, rigid or with bonds that move.
 - **Molten salts:** 16 alkali halides, ready to use, with the potential of Tosi and Fumi.
 - **Gravity of many bodies:** 30,000 bodies take 0.6 s and not 9 s, with the error that you ask for.
 - **Orbits:** the Solar System from the ephemeris of the Jet Propulsion Laboratory, orbital elements, the advance of the perihelion in general relativity, and bodies that collide and join.
@@ -82,6 +83,22 @@ run = salt.run(step=4 * FEMTOSECOND, steps=2000, every=10)
 
 `Coulomb` works in a periodic box, where it adds all the images, and also in empty space. Its only parameter is the tolerance: with the default, the error of the forces is 1 part in 10,000.
 
+`liquid` makes a box with molecules and their forces. Here, water at 298 K:
+
+```python
+from verletnbody import liquid
+
+water = liquid({"SPC/E": 216}, density=0.997, seed=1)  # g/cm³
+bath = Langevin(298 * BOLTZMANN, friction=0.05)
+x = water.positions
+box = Simulation(
+    x, 0 * x, water.masses, water.forces, box=water.box, rigid=water.rigid, bath=bath, seed=1
+)
+run = box.run(step=2 * FEMTOSECOND, steps=1000, every=10)
+```
+
+`{"nitrate": 100, "sodium": 64, "potassium": 36}` is solar salt, the liquid that stores the heat of solar plants. A `Molecule` with your own atoms, charges and springs also works. `rigid` has the distances that do not change.
+
 For many bodies, give `Gravity` a tolerance too. The ones that are far away then act in groups, and the error of the forces is the one that you ask for:
 
 ```python
@@ -108,6 +125,10 @@ With `kinds`, the function also gets the kind of both particles, for a mixture. 
 **The orbit of Mercury** ([`mercury.py`](examples/mercury.py)). It turns because the other planets pull it, but Newton is 43 seconds of arc short after a century. With general relativity, the simulation gives 565.7 and the ephemeris 565.9.
 
 <img width="520" alt="Turn of the orbit of Mercury from 2000 to 2100: the simulation with relativity follows the points of the ephemeris, and the one of Newton falls behind" src="docs/images/mercury.png">
+
+**A bar of water that becomes a drop** ([`drop.py`](examples/drop.py)), because of the surface tension. They are 300 molecules at 340 K, and it takes 30 ps.
+
+<img width="432" alt="A bar of molecules of water in empty space becomes shorter and rounder, until it is a drop" src="docs/images/drop.gif">
 
 **A crystal of salt that melts** ([`salt_crystal.py`](examples/salt_crystal.py)) in empty space. The energy jumps when the cube breaks, and then some ions leave in chains. It is heated by 1200 K in 0.14 ns, so it melts above the real melting point.
 
@@ -150,10 +171,17 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | Constant of Madelung of the rock salt | 1.7475645946 | 1.7475645946 | exact |
 | The same for a crystal of electrons (bcc) | -0.8959292557 | -0.8959292557 | exact |
 | Electric energy of 300 molecules of water, $`E/k_B`$ (10⁵ K) | -20.6179 | -20.6182 | simulation [1] |
+| Diffusion of water, SPC/E at 298 K (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 | simulation [7] |
+| Dielectric constant of the same water | 74 ± 4 | 71.5 | simulation [8] |
 | Side of the cube of 16 crystals | 0.4 to 1.7 % shorter | | measured [2] |
 | Density of molten NaCl at 1082 K (g/cm³) | 1.457 ± 0.003 | 1.465 | simulation [3] |
 | First peak of Na-Cl at 1550 K: distance (Å) and height | 2.55 and 3.45 | 2.6 and 3.5 | simulation [4] |
 | Diffusion of Na and Cl at 1550 K (10⁻⁵ cm²/s) | 16.2 ± 0.2 and 14.8 ± 0.2 | 16 and 14 | simulation [4] |
+| Density of molten NaNO₃ at 673 K (g/cm³) | 1.757 ± 0.003 | 1.759 ± 0.003 | OpenMM, my run |
+| Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.005 | 1.739 ± 0.002 | OpenMM, my run |
+| The same | 1.739 ± 0.005 | 1.836 | measured [9] |
+| Diffusion of the nitrate and the sodium in the same NaNO₃ (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | OpenMM, my run |
+| Forces in water and in molten nitrates | | different by less than 1 in 10,000 | [OpenMM](benchmarks/another_program.py) |
 
 Density and conductivity of four molten chlorides, against measurements [5]:
 
@@ -161,24 +189,31 @@ Density and conductivity of four molten chlorides, against measurements [5]:
 
 The black lines are two standard errors. The conductivity of the four salts agrees with the measurements within them. The density is 5 to 9 % too low. That comes from the potential: another group found the same densities with it, within 1 % [6].
 
+In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 times lower than the measured one. That is also the potential, because OpenMM gives the same with it. So use it for the structure and not for the conductivity. [More about it](docs/method.md#molecules).
+
 1. NIST, [*SPC/E water reference calculations*](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff).
 2. [*Lattice constant*](https://en.wikipedia.org/wiki/Lattice_constant), with the measurements of each crystal.
 3. J. L. Aragones, E. Sanz, C. Valeriani and C. Vega, *Calculation of the melting point of alkali halides by means of computer simulations*, [J. Chem. Phys. **137**, 104507 (2012)](https://doi.org/10.1063/1.4745205).
 4. F. Troni, D. Grassano, J. Narayan, B. Roux and S. Bonella, *Mass-zero constrained molecular dynamics for electrostatic interactions*, [J. Chem. Phys. **163** (2025)](https://doi.org/10.1063/5.0283356).
 5. G. J. Janz et al., *Molten salts: volume 1*, [NSRDS-NBS 15 (1968)](https://doi.org/10.6028/NBS.NSRDS.15).
 6. H. Wang et al., *Comparison of fixed charge and polarizable models for predicting the structural, thermodynamic, and transport properties of molten alkali chlorides*, [J. Chem. Phys. **153**, 214502 (2020)](https://doi.org/10.1063/5.0023225), figure 2.
+7. Z. A. Piskulich and W. H. Thompson, *Examining the role of different molecular interactions on activation energies and activation volumes in liquid water*, [J. Chem. Theory Comput. **17**, 2659 (2021)](https://doi.org/10.1021/acs.jctc.0c01217).
+8. O. Gereben and L. Pusztai, *On the accurate calculation of the dielectric constant from molecular dynamics simulations: the case of SPC/E and SWM4-DP water*, [Chem. Phys. Lett. **507**, 80 (2011)](https://doi.org/10.1016/j.cplett.2011.02.064).
+9. A. B. Zavoico, *Solar power tower design basis document*, [SAND2001-2100 (2001)](https://doi.org/10.2172/786629).
 
 ## Choosing the step
 
-- With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs.
+- With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs. For molecules, 2 fs with fixed distances and 1 fs or less with springs.
+- With springs, `temperature` is a bit low: it says 290 K in water at 298 K with a step of 1 fs. The bath is right. [Why](docs/method.md#molecules).
 - For orbits without close encounters, order 8 is the fastest if the error has to be below 1e-5.
 - If the energy of a simulation without a heat bath drifts, the step is too long.
 
 ## Limits
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
-- It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 3 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
-- There are no molecules with fixed bonds or angles yet, and the pressure cannot be fixed.
+- It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 2 ms, one of 216 molecules of water 16 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
+- The pressure cannot be fixed yet, only the volume.
+- Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water, and they move too slowly.
 - The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.
 
