@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from verletnbody import crystal
+from nbodynamics import crystal
 
 # Ions in a cube, and number and distance of the closest neighbours, for a cube of side one.
 CELLS = {

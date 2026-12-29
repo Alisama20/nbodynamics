@@ -8,7 +8,7 @@ Both programs get the same positions. It needs OpenMM, that is not a dependency:
 import numpy as np
 import openmm
 
-from verletnbody import MOLECULES, liquid
+from nbodynamics import MOLECULES, liquid
 
 EV = 96.48533212  # kJ / mol
 CASES = {

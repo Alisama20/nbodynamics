@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-29
 
 ### Added
 
@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **The library is now `nbodynamics` (#16).** Until 0.2 it was `verletnbody`. Only the name changes: `import nbodynamics` instead of `import verletnbody`.
 - The pairs with a cutoff are added in blocks that fit in the cache. The step is some 1.5 times faster, and 3 times if many simulations run at the same time.
 - In a small box, the list of neighbours uses the margin that fits, and is not made again at each step.
 
@@ -64,7 +65,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
-- The programs of the coursework. They are in the tag [`coursework`](https://github.com/Alisama20/verletnbody/tree/coursework).
+- The programs of the coursework. They are in the tag [`coursework`](https://github.com/Alisama20/nbodynamics/tree/coursework).
 
-[0.2.0]: https://github.com/Alisama20/verletnbody/releases/tag/v0.2.0
-[0.1.0]: https://github.com/Alisama20/verletnbody/releases/tag/v0.1.0
+[0.4.0]: https://github.com/Alisama20/nbodynamics/releases/tag/v0.4.0
+[0.2.0]: https://github.com/Alisama20/nbodynamics/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Alisama20/nbodynamics/releases/tag/v0.1.0

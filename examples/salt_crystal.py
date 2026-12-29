@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.colors import to_rgb
 
-from verletnbody import (
+from nbodynamics import (
     BOLTZMANN,
     COULOMB,
     FEMTOSECOND,

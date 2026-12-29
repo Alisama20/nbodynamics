@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.integrate import trapezoid
 
-from verletnbody import (
+from nbodynamics import (
     Angles,
     Bonds,
     Coulomb,

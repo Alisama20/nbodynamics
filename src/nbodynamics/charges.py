@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 from scipy.fft import irfftn, next_fast_len, rfftn
 from scipy.special import erf, erfc
 
-from verletnbody.forces import Array, Indices, Pairwise, Result, check_count
+from nbodynamics.forces import Array, Indices, Pairwise, Result, check_count
 
 __all__ = ["Coulomb"]
 
@@ -25,7 +25,7 @@ class Coulomb(Pairwise):
     charges
         Charge of each particle.
     constant
-        Constant :math:`k` in the units of the simulation. :data:`verletnbody.COULOMB` is the
+        Constant :math:`k` in the units of the simulation. :data:`nbodynamics.COULOMB` is the
         one for electronvolts, ångströms and charges of the electron.
     cutoff
         In a periodic box, distance from which the mesh does all the work. It changes the time
@@ -42,7 +42,7 @@ class Coulomb(Pairwise):
     :math:`-1.7476\,k q^2 / d`, with :math:`d` the distance between two ions:
 
     >>> import numpy as np
-    >>> from verletnbody import crystal
+    >>> from nbodynamics import crystal
     >>> salt = crystal("rock salt", cells=3, spacing=2.0)
     >>> charges = np.where(salt.kinds == 0, 1, -1)
     >>> force = Coulomb(charges, tolerance=1e-6)

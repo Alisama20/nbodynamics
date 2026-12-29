@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.special import erfc
 
-from verletnbody import Coulomb, LennardJones, crystal
+from nbodynamics import Coulomb, LennardJones, crystal
 
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
 
@@ -68,7 +68,7 @@ def madelung():
 
 def boxes():
     """Read the four boxes: the positions, the oxygen atoms and the length of each one."""
-    request = urllib.request.Request(WATER, headers={"User-Agent": "verletnbody-benchmark"})
+    request = urllib.request.Request(WATER, headers={"User-Agent": "nbodynamics-benchmark"})
     with urllib.request.urlopen(request, timeout=60) as answer:
         data = io.BytesIO(answer.read())
     with tarfile.open(fileobj=data) as archive:

@@ -110,7 +110,7 @@ It is the energy of a crystal inside a conductor. The virial of the second sum h
 
 <img width="430" alt="Error of the forces against the tolerance, from 1e-2 to 1e-8: the points are on the line where both are equal" src="images/tolerance.png">
 
-**Water of the NIST.** The [reference energies](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff) are for four boxes. The first three agree to 1 part in 100,000. The fourth one is 2.5 % lower than here. Its box is larger, but the sum of the near pairs still stops at 10 Å, where $`\mathrm{erfc}(\alpha r)`$ is 0.008 and not yet small. With the part that is missing, the NIST also gets the energy of `verletnbody`. [`charges.py`](../benchmarks/charges.py) has all the numbers.
+**Water of the NIST.** The [reference energies](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff) are for four boxes. The first three agree to 1 part in 100,000. The fourth one is 2.5 % lower than here. Its box is larger, but the sum of the near pairs still stops at 10 Å, where $`\mathrm{erfc}(\alpha r)`$ is 0.008 and not yet small. With the part that is missing, the NIST also gets the energy of `nbodynamics`. [`charges.py`](../benchmarks/charges.py) has all the numbers.
 
 ## Molten salts
 

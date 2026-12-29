@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.integrate import quad
 
-from verletnbody import COULOMB, SALTS, Coulomb, TosiFumi, crystal
+from nbodynamics import COULOMB, SALTS, Coulomb, TosiFumi, crystal
 
 # Side of the cube of each crystal at room temperature, in angstroms.
 MEASURED = [4.03, 5.14, 5.5, 6.01, 4.63, 5.64, 5.97, 6.47, 5.34, 6.29, 6.6, 7.07, 5.65, 6.59]

@@ -1,13 +1,13 @@
-# verletnbody
+# nbodynamics
 
-[![CI](https://github.com/Alisama20/verletnbody/actions/workflows/ci.yml/badge.svg)](https://github.com/Alisama20/verletnbody/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/verletnbody)](https://pypi.org/project/verletnbody/)
+[![CI](https://github.com/Alisama20/nbodynamics/actions/workflows/ci.yml/badge.svg)](https://github.com/Alisama20/nbodynamics/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/nbodynamics)](https://pypi.org/project/nbodynamics/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 <img align="right" width="260" alt="A crystal of 451 atoms melts and evaporates as its temperature rises" src="docs/images/melting.gif">
 
-A small Python library that moves particles, from atoms to planets:
+A small Python library that moves many particles, from molecules to galaxies:
 
 ```math
 m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
@@ -28,8 +28,10 @@ It only needs NumPy and SciPy. The tests and the [benchmarks](#comparison-with-p
 ## Installation
 
 ```bash
-pip install verletnbody
+pip install nbodynamics
 ```
+
+Until version 0.2 its name was `verletnbody`.
 
 ## Quick start
 
@@ -37,7 +39,7 @@ The Solar System for 20 years, with steps of two days:
 
 ```python
 import numpy as np
-from verletnbody import GRAVITY, Gravity, Simulation, solar_system
+from nbodynamics import GRAVITY, Gravity, Simulation, solar_system
 
 system = solar_system()  # the Sun and eight planets on 1 January 2000
 simulation = Simulation(
@@ -52,7 +54,7 @@ np.ptp(run.energy) / abs(run.energy[0])  # 1e-13, the change of the energy
 A liquid of 256 atoms in a periodic box, in contact with a heat bath:
 
 ```python
-from verletnbody import Langevin, LennardJones, crystal, radial_distribution
+from nbodynamics import Langevin, LennardJones, crystal, radial_distribution
 
 start = crystal("fcc", cells=4, spacing=1.7)
 bath = Langevin(0.85, friction=1.0)
@@ -69,7 +71,7 @@ distance, density = radial_distribution(run.positions, liquid.box)
 Molten common salt at 1200 K, in electronvolts and ångströms. Ions need two forces: the one between their charges, and the repulsion when they touch.
 
 ```python
-from verletnbody import BOLTZMANN, COULOMB, FEMTOSECOND, Coulomb, TosiFumi
+from nbodynamics import BOLTZMANN, COULOMB, FEMTOSECOND, Coulomb, TosiFumi
 
 solid = crystal("rock salt", cells=3, spacing=6.4)
 charges = np.where(solid.kinds == 0, 1, -1)
@@ -86,7 +88,7 @@ run = salt.run(step=4 * FEMTOSECOND, steps=2000, every=10)
 `liquid` makes a box with molecules and their forces. Here, water at 298 K:
 
 ```python
-from verletnbody import liquid
+from nbodynamics import liquid
 
 water = liquid({"SPC/E": 216}, density=0.997, seed=1)  # g/cm³
 bath = Langevin(298 * BOLTZMANN, friction=0.05)
@@ -111,7 +113,7 @@ run = stars.run(step=0.02, steps=10)
 The force can be any function of the distance. It returns the energy and the force of each pair, which is positive if they repel each other. Here, a molecule of two atoms joined by a spring:
 
 ```python
-from verletnbody import Pair
+from nbodynamics import Pair
 
 spring = Pair(lambda r: (50 * (r - 1) ** 2, -100 * (r - 1)))
 molecule = Simulation([[0.0, 0.0], [1.2, 0.0]], np.zeros((2, 2)), 1.0, spring)
@@ -140,7 +142,7 @@ With `kinds`, the function also gets the kind of both particles, for a mixture. 
 
 **A liquid** ([`liquid.py`](examples/liquid.py)), near its triple point. The energy, the pressure and the diffusion agree with the ones of the NIST:
 
-| | verletnbody | NIST |
+| | nbodynamics | NIST |
 |---|---|---|
 | Energy per atom ($`\varepsilon`$) | -5.794 | -5.795 |
 | Pressure ($`\varepsilon/\sigma^3`$) | 0.57 ± 0.03 | 0.55 |
@@ -166,7 +168,7 @@ With `kinds`, the function also gets the kind of both particles, for a mixture. 
 
 The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes from crystals at room temperature, so nothing was adjusted to the liquids.
 
-| | verletnbody | Published | |
+| | nbodynamics | Published | |
 |---|---|---|---|
 | Constant of Madelung of the rock salt | 1.7475645946 | 1.7475645946 | exact |
 | The same for a crystal of electrons (bcc) | -0.8959292557 | -0.8959292557 | exact |
@@ -221,7 +223,7 @@ In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The original coursework is in the tag [`coursework`](https://github.com/Alisama20/verletnbody/tree/coursework).
+See [CONTRIBUTING.md](CONTRIBUTING.md). The original coursework is in the tag [`coursework`](https://github.com/Alisama20/nbodynamics/tree/coursework).
 
 ## Author
 

@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 
-from verletnbody.forces import Array
+from nbodynamics.forces import Array
 
 __all__ = ["Rigid"]
 
@@ -25,7 +25,7 @@ class Rigid:
     pairs
         Both particles of each distance, with one row per distance.
     positions, masses, box
-        As in :class:`verletnbody.Simulation`. The distances are the ones of the positions.
+        As in :class:`nbodynamics.Simulation`. The distances are the ones of the positions.
     """
 
     def __init__(

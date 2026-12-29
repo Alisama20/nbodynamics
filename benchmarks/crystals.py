@@ -10,7 +10,7 @@ Measurements: https://en.wikipedia.org/wiki/Lattice_constant
 import numpy as np
 from scipy.optimize import brentq
 
-from verletnbody import COULOMB, SALTS, Coulomb, TosiFumi, crystal
+from nbodynamics import COULOMB, SALTS, Coulomb, TosiFumi, crystal
 
 # In angstroms, in the order of SALTS.
 MEASURED = [

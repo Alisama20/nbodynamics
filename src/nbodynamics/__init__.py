@@ -1,13 +1,13 @@
 """Molecular dynamics and gravity with symplectic integrators."""
 
-from verletnbody.analysis import mean_square_displacement, radial_distribution
-from verletnbody.bonds import Angles, Bonds, Torsions
-from verletnbody.charges import Coulomb
-from verletnbody.crystals import Crystal, crystal
-from verletnbody.forces import External, LennardJones, Pair
-from verletnbody.gravity import Gravity
-from verletnbody.molecules import MOLECULES, Liquid, Molecule, liquid
-from verletnbody.orbits import (
+from nbodynamics.analysis import mean_square_displacement, radial_distribution
+from nbodynamics.bonds import Angles, Bonds, Torsions
+from nbodynamics.charges import Coulomb
+from nbodynamics.crystals import Crystal, crystal
+from nbodynamics.forces import External, LennardJones, Pair
+from nbodynamics.gravity import Gravity
+from nbodynamics.molecules import MOLECULES, Liquid, Molecule, liquid
+from nbodynamics.orbits import (
     GRAVITY,
     LIGHT,
     PLANETS,
@@ -17,9 +17,9 @@ from verletnbody.orbits import (
     solar_system,
     state_of,
 )
-from verletnbody.salts import SALTS, TosiFumi
-from verletnbody.simulation import Langevin, Simulation, Trajectory
-from verletnbody.units import BAR, BOLTZMANN, COULOMB, FEMTOSECOND
+from nbodynamics.salts import SALTS, TosiFumi
+from nbodynamics.simulation import Langevin, Simulation, Trajectory
+from nbodynamics.units import BAR, BOLTZMANN, COULOMB, FEMTOSECOND
 
 __all__ = [
     "BAR",
@@ -56,4 +56,4 @@ __all__ = [
     "solar_system",
     "state_of",
 ]
-__version__ = "0.2.0"
+__version__ = "0.4.0"

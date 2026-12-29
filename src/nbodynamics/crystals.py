@@ -7,7 +7,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike
 
-from verletnbody.forces import Array, Indices
+from nbodynamics.forces import Array, Indices
 
 __all__ = ["Crystal", "crystal"]
 

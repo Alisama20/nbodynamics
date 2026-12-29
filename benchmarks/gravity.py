@@ -9,7 +9,7 @@ from time import perf_counter
 import matplotlib.pyplot as plt
 import numpy as np
 
-from verletnbody import Gravity, Simulation
+from nbodynamics import Gravity, Simulation
 
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
 COUNTS = [1000, 3000, 10_000, 30_000, 100_000, 300_000]

@@ -65,7 +65,7 @@ jobs:
       - run: uvx twine check --strict dist/*
       - name: Import the wheel outside the source tree
         working-directory: /tmp
-        run: uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/*.whl python -c "import verletnbody; print(verletnbody.__version__)"
+        run: uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/*.whl python -c "import nbodynamics; print(nbodynamics.__version__)"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist

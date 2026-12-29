@@ -10,7 +10,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from verletnbody import GRAVITY, LIGHT, Gravity, Simulation, orbit_of, solar_system
+from nbodynamics import GRAVITY, LIGHT, Gravity, Simulation, orbit_of, solar_system
 
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
 # Longitude of the perihelion every ten years from 2000, in seconds of arc from the first one.
