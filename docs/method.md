@@ -160,13 +160,21 @@ Each fixed distance takes out one degree of freedom from the temperature. The fo
 | | SPC/E | Published | SPC/Fw | Published | Measured |
 |---|---|---|---|---|---|
 | Diffusion (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 [19] | 2.37 ± 0.03 | 2.72 [19] | 2.30 [19] |
-| The same, with the temperature of [19] | | | HOTTER | 2.72 [19] | |
+| The same, with the temperature of [19] | | | 2.78 ± 0.02 | 2.72 [19] | |
 | Dielectric constant | 74 ± 4 | 71.5 [20] | 78 ± 4 | | 78.4 |
 | First peak between two oxygens: height, and distance (Å) | 3.0 at 2.73 | | 3.2 at 2.73 | | 2.57 at 2.80 [23] |
 
 The diffusion is slower in a small periodic box. It has the correction of Yeh and Hummer [18], and the published one too.
 
-**The temperature of a spring.** Why is the diffusion of SPC/Fw 13 % below the published one? The velocities at the end of a step are not exact. In a spring of frequency $`\omega`$ they have only a part $`1 - h^2\omega^2/4`$ of the kinetic energy [22]. With a step of 1 fs, a bond with a period of 10 fs shows a temperature 10 % too low, and all the water shows 290 K when it is at 298 K. The positions are right, and also the bath of this library, because it does not look at the temperature. But the thermostat of [19] pushes until these velocities show 298 K, with the same step. Then the water is really at 307 K. At this temperature I get its diffusion.
+**The temperature of a spring.** Why is the diffusion of SPC/Fw 13 % below the published one? The velocities at the end of a step are not exact. In a spring of frequency $`\omega`$ they have only a part $`1 - h^2\omega^2/4`$ of the kinetic energy [22]. With a step of 1 fs, a bond with a period of 10 fs shows a temperature 10 % too low, and all the water shows 290 K when it is at 298 K. The positions are right, and also the bath of this library, because it does not look at the temperature. But the thermostat of [19] pushes until these velocities show 298 K, with the same step. Then the water is really at 307 K.
+
+How much faster is it there? Three answers, against the published 2.72:
+
+- This library at 307 K: 2.78 ± 0.02.
+- OpenMM at 307 K, in 9 ns: 2.85 ± 0.03. At 298 K it gives 2.37 ± 0.06, as this library.
+- My value at 298 K, with the activation energy that [19] publishes (3.80 kcal/mol): 2.78 ± 0.04.
+
+So this explains the difference, and what remains is some 2 to 5 % in the other direction.
 
 So with springs, `Trajectory.temperature` is a bit low, and the pressure too. The error is four times smaller with half the step.
 
@@ -186,9 +194,14 @@ The authors of the potential find 1.86 in NaNO₃ at 673 K, as the measurements,
 
 The ions of this potential are too slow:
 
-MOTION_TABLE
+| At 673 K | This library | OpenMM | Measured |
+|---|---|---|---|
+| Conductivity of NaNO₃ (S/cm) | 0.48 ± 0.03 | 0.51 ± 0.03 | 1.38 [25] |
+| Conductivity of KNO₃ (S/cm) | 0.46 ± 0.03 | 0.44 ± 0.02 | 0.82 [25] |
+| Diffusion in NaNO₃, of the nitrate and the sodium (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | |
+| Diffusion in KNO₃, of the nitrate and the potassium (10⁻⁵ cm²/s) | 0.82 ± 0.03 and 0.88 ± 0.02 | 0.81 ± 0.03 and 0.89 ± 0.03 | |
 
-So use it for the structure, and not for the conductivity. The authors also find diffusions from two to four times lower than the measured ones [24].
+So use it for the structure, and not for the conductivity. The authors also find diffusions from two to four times lower than the measured ones [24]. At this temperature they give 0.82 in KNO₃, as here, but 1.76 in NaNO₃, and I do not know why it is so different. The OpenMM runs have the same 600 atoms and last 2 ns. In both, the diffusion is the slope between 5 and 20 ps. From 1 to 5 ps it looks 8 to 19 % faster, because the ions still move among the same neighbours.
 
 ## Heat bath
 

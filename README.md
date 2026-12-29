@@ -180,6 +180,7 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | Density of molten NaNO₃ at 673 K (g/cm³) | 1.757 ± 0.003 | 1.759 ± 0.003 | OpenMM, my run |
 | Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.005 | 1.739 ± 0.002 | OpenMM, my run |
 | The same | 1.739 ± 0.005 | 1.836 | measured [9] |
+| Diffusion of the nitrate and the sodium in the same NaNO₃ (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | OpenMM, my run |
 | Forces in water and in molten nitrates | | different by less than 1 in 10,000 | [OpenMM](benchmarks/another_program.py) |
 
 Density and conductivity of four molten chlorides, against measurements [5]:
@@ -188,7 +189,7 @@ Density and conductivity of four molten chlorides, against measurements [5]:
 
 The black lines are two standard errors. The conductivity of the four salts agrees with the measurements within them. The density is 5 to 9 % too low. That comes from the potential: another group found the same densities with it, within 1 % [6].
 
-In solar salt the density is 5 % too low, and the ions are SLOWER times slower than the real ones. That is also the potential, because OpenMM gives the same with it. So use it for the structure and not for the conductivity. [More about it](docs/method.md#molecules).
+In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 times lower than the measured one. That is also the potential, because OpenMM gives the same with it. So use it for the structure and not for the conductivity. [More about it](docs/method.md#molecules).
 
 1. NIST, [*SPC/E water reference calculations*](https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-10a-cutoff).
 2. [*Lattice constant*](https://en.wikipedia.org/wiki/Lattice_constant), with the measurements of each crystal.
@@ -210,7 +211,7 @@ In solar salt the density is 5 % too low, and the ions are SLOWER times slower t
 ## Limits
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
-- It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 3 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
+- It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 2 ms, one of 216 molecules of water 16 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
 - The pressure cannot be fixed yet, only the volume.
 - Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water, and they move too slowly.
 - The ions of `TosiFumi` do not deform, as real ones do.

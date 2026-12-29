@@ -92,18 +92,19 @@ def motion(case):
     fluid.bath = None
     run = fluid.run(STEP, 60000, 20)
     time = (run.times - run.times[0]) / FEMTOSECOND / 1000  # ps
-    line = (time > 1) & (time < 5)
 
-    def slope(points):
-        return np.polyfit(time[line], mean_square_displacement(points)[line], 1)[
-            0
-        ]  # angstrom^2 / ps
+    def slope(points, start, end):
+        """Slope of the mean square displacement between two times, in angstrom^2 / ps."""
+        line = (time > start) & (time < end)
+        return np.polyfit(time[line], mean_square_displacement(points)[line], 1)[0]
 
+    # The dipole of the box has a lot of noise at long times. An ion needs some 5 ps to leave the
+    # ones around it.
     dipole = np.einsum("p,fpk->fk", salt.charges, run.relative)[:, None]
-    current = slope(dipole) / (1000 * FEMTOSECOND)
+    current = slope(dipole, 1, 5) / (1000 * FEMTOSECOND)
     conductivity = current / (6 * np.prod(salt.box) * run.temperature.mean()) * SIEMENS
-    nitrate = slope(run.relative[:, salt.atoms == "N"]) / 6 * 10
-    metal = slope(run.relative[:, np.isin(salt.atoms, ["Na", "K"])]) / 6 * 10
+    nitrate = slope(run.relative[:, salt.atoms == "N"], 5, 20) / 6 * 10
+    metal = slope(run.relative[:, np.isin(salt.atoms, ["Na", "K"])], 5, 20) / 6 * 10
     return conductivity, nitrate, metal
 
 
@@ -158,7 +159,7 @@ def main(parts=("density", "motion")):
                 print(results["motion"][salt], flush=True)
                 if salt != "solar salt":
                     print(f"  measured conductivity {measured_conductivity(salt, 673):.2f}")
-            RESULTS.write_text(json.dumps(results))
+                RESULTS.write_text(json.dumps(results))
     draw(results["density"])
 
 
