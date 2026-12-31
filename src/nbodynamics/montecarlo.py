@@ -13,13 +13,14 @@ from scipy.spatial.transform import Rotation
 from scipy.special import expit, logsumexp
 
 from nbodynamics.forces import Array, Indices
-from nbodynamics.molecules import GRAM, MOLECULES, Molecule, places
+from nbodynamics.molecules import GRAM, MOLECULES, Molecule
 
 __all__ = ["Boiling", "boiling"]
 
 # Groups of energies of the molecules that enter and leave, in units of the temperature.
 _LEAST, _WIDTH, _GROUPS = -60.0, 0.2, 500
 _BOXES = 64
+_STEPS = 20  # of molecular dynamics, each time that the molecules move
 _BLOCKS = 10  # times that the level changes
 _PARTS = 8  # groups of boxes, for the errors
 
@@ -116,14 +117,14 @@ def boiling(
     mass = float(np.sum(molecule.masses))
     side = float(np.cbrt(molecules * mass / (density * GRAM)))
     boxes = Boxes(molecule, temperature, side, molecules, _BOXES, cutoff, seed)
-    boxes.cool(sweeps * molecules // 4)
+    boxes.relax()
     for _ in range(10):
-        boxes.settle(sweeps * molecules // 20)
+        boxes.settle(3)
     boxes.widen()
-    counts = boxes.run(sweeps * molecules // _BLOCKS)
+    counts = boxes.run(sweeps // _BLOCKS)
     for _ in range(_BLOCKS - 1):
         boxes.fit(counts.total())
-        counts = counts.add(boxes.run(sweeps * molecules // _BLOCKS))
+        counts = counts.add(boxes.run(sweeps // _BLOCKS))
     found = boxes.boiling(counts.total())
     # The groups of boxes are independent, so the errors come from leaving out each one.
     parts = np.array([boxes.boiling(counts.total(without=k)) for k in range(_PARTS)])
@@ -131,6 +132,12 @@ def boiling(
     units = np.array([1.0, mass / GRAM, mass / GRAM, 1.0])
     pressure, vapour, liquid, heat = (found * units).tolist()
     return Boiling(pressure, vapour, liquid, heat, Boiling(*(error * units).tolist()))
+
+
+def _ahead(row: Array) -> Array:
+    """Values of the molecules of a ring that are 1, 2, 3... places after each one."""
+    many = len(row)
+    return np.ndarray((many // 2, many), np.float64, np.concatenate([row, row]), 8, (8, 8))
 
 
 class Counts(NamedTuple):
@@ -202,12 +209,16 @@ class Boxes:
         self._centres = np.full((3, boxes, most + 2), np.nan)  # in units of the box
         self._arms = np.zeros((len(epsilon), 3, boxes, most + 2))  # from the centre to each atom
         for box, many in enumerate(self.count):
-            self._centres[:, box, :many] = self._random.permutation(places(max(many, 1)))[:many].T
+            self._centres[:, box, :many] = self._random.random((3, many))
             self._arms[:, :, box, :many] = self._turned(many)
-        # Largest move and turn, and how many were tried and accepted.
-        self._reach = np.stack([np.full(boxes, 0.1 * cutoff), np.full(boxes, 1.0)])
-        self._tries = np.zeros((2, 2, boxes))
-        self.state = self._total()
+        # What the molecules weigh does not change where they are, so all have a mass of one, and
+        # they turn as balls. The steps are short enough for that.
+        self._inertia = np.array([1.0, 3 * np.mean(self._shape**2)][: 1 + (len(epsilon) > 1)])
+        self._step = np.full(boxes, 0.015 * float(sigma.max()) / temperature**0.5)
+        half = most // 2 + 1
+        self._room = np.empty((9, half * (most + 1)))
+        self._ring = np.empty(half * (2 * most + 3))
+        self.state = np.zeros((2, boxes))
 
     def _feel(self, centre: Array, arms: Array, last: int, skip: Indices | None) -> Array:
         """Energy and virial of a molecule of each box with the first ones of its box."""
@@ -256,13 +267,61 @@ class Boxes:
         near = far * sixth
         return near - far, 12 * near - 6 * far
 
-    def _total(self) -> Array:
-        """Energy and virial of all the pairs of each box."""
-        state = np.zeros((2, len(self._rows)))
-        with np.errstate(all="ignore"):
-            for i in range(1, int(self.count.max())):
-                state += self._feel(self._centres[:, :, i], self._arms[:, :, :, i], i, None)
-        return state
+    def _forces(self, centres: Array, arms: Array) -> tuple[Array, Array]:
+        """Energy and virial of each box, and the acceleration of its molecules and turns."""
+        atoms = len(arms)
+        state, forces = np.zeros((2, len(self._rows))), np.zeros(arms.shape)
+        for box, many in enumerate(self.count.tolist()):
+            half = many // 2
+            if half == 0:
+                continue
+            # The molecules make a ring, and each one looks at the ones of the next half of it.
+            room = self._room[:, : half * many].reshape(-1, half, many)
+            gaps, lines = room[:3], room[3:6] if atoms > 1 else room[:3]
+            square, sixth, far = room[6:]
+            # One place more in each row of the first view moves it one place in the second.
+            ring = self._ring[: half * (2 * many + 1)]
+            ring[:] = 0
+            put = ring.reshape(half, 2 * many + 1)[:, 1 : many + 1]
+            seen = ring[: half * 2 * many].reshape(half, 2 * many)
+            for k, gap in enumerate(gaps):
+                row = centres[k, box, :many]
+                np.subtract(_ahead(row), row, out=gap)
+                gap -= np.rint(gap, out=square)
+                gap *= self.side
+            for a, b in np.argwhere(self._depth):
+                square[:] = 0
+                for k, line in enumerate(lines):
+                    if atoms > 1:
+                        np.add(gaps[k], _ahead(arms[b, k, box, :many]), out=line)
+                        line -= arms[a, k, box, :many]
+                    square += np.multiply(line, line, out=far)
+                np.divide(self._size[a, b], square, out=far)
+                np.multiply(far, far, out=sixth)
+                sixth *= far
+                np.multiply(sixth, self._depth[a, b], out=far)
+                far *= square < self.cutoff**2
+                if many % 2 == 0:  # these pairs come twice
+                    far[-1] /= 2
+                state[0, box] += np.vdot(far, sixth) - far.sum()
+                sixth *= 12
+                sixth -= 6
+                far *= sixth
+                if atoms == 1:
+                    state[1, box] += far.sum()
+                far /= square
+                for k, line in enumerate(lines):
+                    line *= far
+                    if atoms > 1:
+                        state[1, box] += np.vdot(line, gaps[k])
+                    forces[a, k, box, :many] -= line.sum(axis=0)
+                    put[:] = line
+                    both = seen.sum(axis=0)
+                    forces[b, k, box, :many] += both[:many] + both[many:]
+        if atoms == 1:
+            return state, forces
+        turns = np.cross(arms, forces, axis=1).sum(axis=0)
+        return state, np.stack([forces.sum(axis=0), turns / self._inertia[1]])
 
     def _turned(self, many: int) -> Array:
         """Atoms of some molecules with random turns, from their centres."""
@@ -271,32 +330,57 @@ class Boxes:
         turns = Rotation.from_quat(self._random.standard_normal((many, 4))).as_matrix()
         return np.asarray(np.einsum("mij,aj->aim", turns, self._shape))
 
-    def _move(self) -> None:
-        """Move or turn a molecule of each box."""
+    def _place(self, centres: Array, arms: Array, moves: Array) -> tuple[Array, Array]:
+        """Move the centre of each molecule, and turn it."""
+        centres = centres + moves[0] / self.side
+        if len(moves) == 1:
+            return centres, arms
+        angle = np.sqrt(np.sum(moves[1] ** 2, axis=0))
+        axis = moves[1] / np.maximum(angle, 1e-300)
+        side = np.cross(axis[None], arms, axis=1)
+        along = np.sum(axis * arms, axis=1, keepdims=True) * axis
+        return centres, along + (arms - along) * np.cos(angle) + side * np.sin(angle)
+
+    def relax(self) -> None:
+        """Take the molecules apart, because they start anywhere."""
+        size = float(np.sqrt(self._size.max()))
+        usual = 25 * float(self._depth.sum()) / size
+        arm = np.sqrt(self._inertia)[:, None, None, None]
+        with np.errstate(all="ignore"):
+            for _ in range(30):
+                pull = arm * self._forces(self._centres, self._arms)[1]
+                pull /= np.abs(pull).max(axis=1, keepdims=True) + usual
+                self._centres, self._arms = self._place(
+                    self._centres, self._arms, 0.1 * size * pull / arm
+                )
+            self._centres %= 1
+
+    def _move(self) -> Array:
+        """Move all the molecules with some steps of molecular dynamics.
+
+        Each box keeps the new places or not, from the error of its energy (Duane, 1987). So the
+        result does not depend on the steps. It returns the likelihood that it had of each box.
+        """
         random = self._random
-        boxes = len(self._rows)
-        chosen = (random.random(boxes) * self.count).astype(np.intp)
-        centre, arms = self._centres[:, self._rows, chosen], self._arms[:, :, self._rows, chosen]
-        kind = int(len(self._shape) > 1 and random.random() < 1 / 3)
-        after, turned = centre, arms
-        if kind == 0:
-            after = centre + self._reach[0] / self.side * random.uniform(-1, 1, (3, boxes))
-            after -= np.floor(after)
-        else:
-            axis = random.standard_normal((boxes, 3))
-            angle = self._reach[1] * random.uniform(-1, 1, boxes)
-            axis *= (angle / np.linalg.norm(axis, axis=1))[:, None]
-            turned = np.einsum("mij,ajm->aim", Rotation.from_rotvec(axis).as_matrix(), arms)
-        last = int(self.count.max())
-        change = self._feel(after, turned, last, chosen) - self._feel(centre, arms, last, chosen)
-        kept = np.log(random.random(boxes)) < -change[0] / self.temperature
-        kept &= self.count > 0
-        rows = np.flatnonzero(kept)
-        self._centres[:, rows, chosen[rows]] = after[:, rows]
-        self._arms[:, :, rows, chosen[rows]] = turned[:, :, rows]
-        self.state[:, rows] += change[:, rows]
-        self._tries[0, kind] += self.count > 0
-        self._tries[1, kind] += kept
+        inertia = self._inertia[:, None, None, None]
+        inside = np.arange(self.most + 2) < self.count[:, None]
+        speeds = random.standard_normal((len(inertia), *self._centres.shape))
+        speeds *= np.sqrt(self.temperature / inertia) * inside
+        step = (self._step * random.uniform(0.8, 1.2, len(self._rows)))[:, None]
+        centres, arms = self._centres, self._arms
+        self.state, pull = self._forces(centres, arms)
+        before = self.state[0] + np.sum(inertia * speeds**2, axis=(0, 1, 3)) / 2
+        for _ in range(_STEPS):
+            speeds += step / 2 * pull
+            centres, arms = self._place(centres, arms, step * speeds)
+            state, pull = self._forces(centres, arms)
+            speeds += step / 2 * pull
+        after = state[0] + np.sum(inertia * speeds**2, axis=(0, 1, 3)) / 2
+        chance = np.nan_to_num(np.exp(np.minimum((before - after) / self.temperature, 0)))
+        kept = np.flatnonzero(random.random(len(chance)) < chance)
+        self._centres[:, kept], self._arms[:, :, kept] = centres[:, kept] % 1, arms[:, :, kept]
+        self.state[:, kept] = state[:, kept]
+        return np.asarray(chance)
 
     def _exchange(self) -> tuple[NDArray[np.bool_], Array]:
         """Put or take a molecule of each box, and return if it enters and its energy."""
@@ -327,18 +411,21 @@ class Boxes:
         self._centres[:, rows, end] = np.nan
         return enter, energy
 
-    def run(self, moves: int) -> Counts:
-        """Move a molecule of each box and put or take another one, many times."""
+    def run(self, sweeps: int, tune: bool = False) -> Counts:
+        """Move the molecules, and put and take many of them, some times."""
         size, boxes = self.most + 1, len(self._rows)
+        moves = sweeps * self.most
         ways, counts = np.empty((2, moves, boxes), dtype=np.intp)
         energies, states = np.empty((moves, boxes)), np.empty((2, moves, boxes))
         with np.errstate(all="ignore"):
             for k in range(moves):
-                self._move()
+                if k % self.most == 0:
+                    chance = self._move()
+                    if tune:
+                        self._step *= np.exp((chance - 0.7) / 2)
                 counts[k], states[:, k] = self.count, self.state
                 ways[k], energies[k] = self._exchange()
             group = np.floor((energies - _LEAST) / _WIDTH)
-        self.state = self._total()
         rest = ~((group >= 0) & (group < _GROUPS))
         group[rest], energies[rest] = _GROUPS, 0.0
         part = self._rows % _PARTS
@@ -355,31 +442,9 @@ class Boxes:
             np.stack([one.reshape(_PARTS, size) for one in seen], axis=1),
         )
 
-    def _tune(self) -> None:
-        """Change the size of the moves, so that some 30 % of them are accepted."""
-        tries, kept = self._tries
-        share = np.divide(kept, tries, out=np.full(tries.shape, 0.3), where=tries > 0)
-        self._reach *= np.clip(share / 0.3, 0.5, 2.0)
-        self._reach[0] = np.minimum(self._reach[0], self.side / 2)
-        self._reach[1] = np.minimum(self._reach[1], np.pi)
-        self._tries[:] = 0
-
-    def cool(self, moves: int) -> None:
-        """Melt the crystal of the start, and cool it little by little, with closed boxes."""
-        usual = self.temperature
-        with np.errstate(all="ignore"):
-            for hot in np.geomspace(3, 1, 20):
-                self.temperature = hot * usual
-                for _ in range(moves // 20):
-                    self._move()
-                self._tune()
-        self.temperature = usual
-        self.state = self._total()
-
-    def settle(self, moves: int) -> None:
-        """Find a first value of the level with some moves."""
-        ways = self.run(moves).total().ways
-        self._tune()
+    def settle(self, sweeps: int) -> None:
+        """Find a first value of the level, and the longest steps that most boxes accept."""
+        ways = self.run(sweeps, tune=True).total().ways
         # The molecules that enter and leave the same number: here it does not matter.
         self._fit(ways[:, 0, :-1], ways[:, 1, :-1])
 
