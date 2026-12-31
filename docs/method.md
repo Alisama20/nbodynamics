@@ -288,7 +288,7 @@ And ethane, where the pressures are in bar and the densities in g/cm³:
 | 260 | 20.41 ± 0.09 | 20.40 | 17.1 | 0.426 ± 0.001 | 0.426 | 0.429 | 9.43 ± 0.03 | 9.46 | 10.4 |
 | 280 | 32.3 ± 0.2 | 32.4 | 28.1 | 0.372 ± 0.006 | 0.379 | 0.383 | 7.4 ± 0.2 | 7.46 | 8.3 |
 
-The first pressure is 3 % too high because the coldest liquid is the slowest one. With other 28 runs it is 0.365 ± 0.002, and with 14 runs four times longer LONG_RUNS.
+The first pressure is 3 % too high because the coldest liquid is the slowest one. With other 28 runs it is 0.365 ± 0.002, and with 14 runs four times longer 0.362 ± 0.001.
 
 **Against measurements** [37, 38, 39]. The potentials of the three gases [34, 35] were made to give the density of the liquid and the critical temperature:
 
