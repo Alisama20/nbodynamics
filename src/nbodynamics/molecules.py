@@ -22,7 +22,7 @@ __all__ = ["MOLECULES", "Liquid", "Molecule", "liquid"]
 
 _KJ = 1 / 96.48533212  # one kJ/mol in eV
 _KCAL = 4.184 * _KJ
-_GRAM = 0.602214076  # one g/cm^3 in atomic masses per Å^3
+GRAM = 0.602214076  # one g/cm^3 in atomic masses per Å^3
 
 
 @dataclass(frozen=True, eq=False)
@@ -217,7 +217,7 @@ def liquid(
         raise ValueError("a liquid needs some molecules and a positive density")
     random = np.random.default_rng(seed)
     masses = np.concatenate([kind.masses for kind in kinds])
-    side = float(np.cbrt(masses.sum() / (density * _GRAM)))
+    side = float(np.cbrt(masses.sum() / (density * GRAM)))
     centres = random.permutation(places(len(kinds)))[: len(kinds)] * side
     turns = Rotation.from_quat(random.standard_normal((len(kinds), 4)))
     sizes = [len(kind.atoms) for kind in kinds]

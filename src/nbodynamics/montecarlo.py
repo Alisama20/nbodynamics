@@ -1,215 +1,248 @@
-"""Monte Carlo of small molecules, in many boxes at the same time."""
+"""Pressure and densities at which a liquid boils, with the method of Monte Carlo."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
-from numpy.typing import ArrayLike
+from scipy.interpolate import BSpline
+from scipy.optimize import brentq
 from scipy.spatial.transform import Rotation
+from scipy.special import expit, logsumexp
 
 from nbodynamics.forces import Array, Indices
-from nbodynamics.molecules import MOLECULES, Molecule, places
+from nbodynamics.molecules import GRAM, MOLECULES, Molecule, places
 
-__all__ = ["MonteCarlo", "Samples"]
+__all__ = ["Boiling", "boiling"]
+
+# Groups of energies of the molecules that enter and leave, in units of the temperature.
+_LEAST, _WIDTH, _GROUPS = -60.0, 0.2, 500
+_BOXES = 64
+_BLOCKS = 10
 
 
 @dataclass(frozen=True)
-class Samples:
-    """What a Monte Carlo simulation saves. The first axis is the sample, the second the box.
+class Boiling:
+    """A liquid and its vapour in equilibrium, at one temperature.
 
     Attributes
     ----------
-    count
-        Number of molecules.
-    volume, energy, pressure
-        Volume, potential energy and pressure.
-    mass
-        Mass of a molecule.
+    pressure
+        Vapour pressure, in eV/Å³. Divide it by :data:`BAR` to have bars.
+    vapour, liquid
+        Density of each one, in g/cm³.
+    heat
+        Heat to boil one molecule at that pressure, in eV.
+    error
+        Standard error of each value, as another :class:`Boiling`, or None.
     """
 
-    count: Array
-    volume: Array
-    energy: Array
-    pressure: Array
-    mass: float
-
-    @property
-    def density(self) -> Array:
-        """Mass over volume."""
-        return np.asarray(self.mass * self.count / self.volume)
+    pressure: float
+    vapour: float
+    liquid: float
+    heat: float
+    error: Boiling | None = None
 
 
-class MonteCarlo:
-    """Boxes with molecules that move at random, with the method of Metropolis.
+def boiling(
+    molecule: str | Molecule,
+    temperature: float,
+    density: float,
+    *,
+    molecules: int = 240,
+    sweeps: int = 200,
+    cutoff: float | None = None,
+    seed: int | None = None,
+) -> Boiling:
+    """Find the pressure at which a liquid boils, and the densities of the liquid and the vapour.
 
-    There are no velocities and no time. Each move is kept or not with a probability that
-    depends on the change of the energy, so in the end the boxes show each state as often as
-    the real fluid at that temperature. The molecules can also appear and disappear, which is
-    not possible with :class:`Simulation`.
-
-    All the boxes advance at the same time, so many of them take little more than one. Each one
-    can have its own temperature, density or pressure.
+    It has 64 boxes of the same size, from an empty one to a full one, whose molecules move,
+    turn, enter and leave at random. The energies of the ones that enter and leave say how
+    likely each number of molecules is at any pressure. At the vapour pressure, the box is as
+    likely to have liquid as vapour.
 
     Parameters
     ----------
     molecule
-        A name of :data:`MOLECULES`, or a :class:`Molecule`. It does not bend.
+        A :class:`Molecule`, or a name of :data:`MOLECULES`. It is rigid, and without charges.
     temperature
-        Temperature :math:`k_B T`: one number, or one per box.
+        Temperature :math:`k_B T`, in eV, below the critical one.
     density
-        Mass over volume at the start, in the units of the molecule.
-    count
-        Number of molecules in each box at the start.
-    pressure
-        If it is given, the volume of each box changes, and this is the mean pressure.
-    fugacity
-        If it is given, the boxes are open: molecules come from a gas and go to it. For a thin
-        gas it is its pressure.
-    phases
-        If true, each box exchanges volume and molecules with the next one: 0 with 1, 2 with
-        3... Below the critical temperature, one of them ends with the liquid and the other with
-        its vapour (Panagiotopoulos, 1987).
+        Density of the full box, in g/cm³. Take one 6 to 10 % above the one of the liquid.
+    molecules
+        Number of molecules of the full box.
+    sweeps
+        Moves of each molecule of the full box. The errors go down with its square root.
     cutoff
-        Distance from which there is no force of Lennard-Jones. The mean effect of the rest is
-        added.
+        Distance from which the atoms do not act on each other, but on average. By default it is
+        three times the size of the largest atom, or less in a small box.
     seed
         Seed of the random numbers.
+
+    Returns
+    -------
+    Boiling
+        The pressure, both densities and the heat, with their errors.
+
+    Raises
+    ------
+    ValueError
+        If the liquid does not boil at that temperature, or it does not fit in the full box.
+
+    Examples
+    --------
+    The boiling point of methane is 111.7 K at one atmosphere:
+
+    >>> from nbodynamics import BAR, BOLTZMANN
+    >>> methane = boiling("methane", 111.7 * BOLTZMANN, 0.46, seed=1)  # doctest: +SKIP
+    >>> methane.pressure / BAR  # doctest: +SKIP
+    1.0
+    """
+    if isinstance(molecule, str):
+        if molecule not in MOLECULES:
+            raise ValueError(
+                f"the molecule must be one of {', '.join(MOLECULES)}, got {molecule!r}"
+            )
+        molecule = MOLECULES[molecule]
+    if np.any(molecule.charges):
+        raise ValueError("the molecule cannot have charges")
+    if not (temperature > 0 and density > 0):
+        raise ValueError("the temperature and the density must be positive")
+    if molecules < 50 or sweeps < _BLOCKS:
+        raise ValueError(f"it needs 50 molecules and {_BLOCKS} sweeps, or more")
+    mass = float(np.sum(molecule.masses))
+    side = float(np.cbrt(molecules * mass / (density * GRAM)))
+    boxes = Boxes(molecule, temperature, side, molecules, _BOXES, cutoff, seed)
+    boxes.cool(sweeps * molecules // 4)
+    for _ in range(10):
+        boxes.settle(sweeps * molecules // 20)
+    blocks: list[Counts] = []
+    for _ in range(_BLOCKS):
+        blocks.append(boxes.run(sweeps * molecules // _BLOCKS))
+        whole = _add(blocks)
+        boxes.fit(whole)
+    found = boxes.boiling(whole)
+    parts = np.array([boxes.boiling(_add(blocks[:k] + blocks[k + 1 :])) for k in range(_BLOCKS)])
+    error = np.sqrt((_BLOCKS - 1) * parts.var(axis=0))
+    units = np.array([1.0, mass / GRAM, mass / GRAM, 1.0])
+    return Boiling(*(found * units).tolist(), error=Boiling(*(error * units).tolist()))
+
+
+class Counts(NamedTuple):
+    """What happened with each number of molecules.
+
+    ``ways`` has the molecules that enter and leave. Its axes are the count and the sum of the
+    energy, the way, the number of molecules, and the group of energies, where the last one has
+    all the rest. ``seen`` has how many times each number was there, and the sums of the energy
+    and the virial of the box.
+    """
+
+    ways: Array
+    seen: Array
+
+
+def _add(blocks: list[Counts]) -> Counts:
+    return Counts(*(np.sum(part, axis=0) for part in zip(*blocks, strict=True)))
+
+
+class Boxes:
+    """Boxes of the same size and temperature, each one with its own numbers of molecules.
+
+    All of them move at the same time. ``level`` has the logarithm of the activity that joins
+    each number of molecules with the next one. If both are equally likely, a box wanders among
+    its numbers.
     """
 
     def __init__(
         self,
-        molecule: str | Molecule,
-        temperature: ArrayLike,
-        density: ArrayLike,
-        count: ArrayLike = 256,
-        *,
-        pressure: ArrayLike | None = None,
-        fugacity: ArrayLike | None = None,
-        phases: bool = False,
+        molecule: Molecule,
+        temperature: float,
+        side: float,
+        most: int,
+        boxes: int,
         cutoff: float | None = None,
-        tail: bool = True,
         seed: int | None = None,
     ) -> None:
-        if isinstance(molecule, str):
-            molecule = MOLECULES[molecule]
         masses = np.asarray(molecule.masses, dtype=np.float64)
-        self.mass = float(masses.sum())
         shape = np.asarray(molecule.positions, dtype=np.float64)
-        self._shape = shape - masses @ shape / self.mass
+        self._shape = shape - masses @ shape / masses.sum()
         epsilon, sigma = np.asarray(molecule.epsilon), np.asarray(molecule.sigma)
         self._depth = 4 * np.sqrt(np.outer(epsilon, epsilon))
         self._size = np.add.outer(sigma, sigma) ** 2 / 4
-        self.cutoff = 3.0 * float(sigma[epsilon > 0].max()) if cutoff is None else float(cutoff)
-        given = [temperature, density, count]
-        given += [1.0 if value is None else value for value in (pressure, fugacity)]
-        table = np.array(np.broadcast_arrays(*np.atleast_1d(*given)), dtype=np.float64)
-        self.temperature, density, number, self.pressure, self.fugacity = table
-        self._squeezed, self._open, self._phases = (
-            pressure is not None,
-            fugacity is not None,
-            phases,
-        )
-        self.count = number.astype(np.intp)
-        boxes = len(self.count)
-        volume = self.mass * np.maximum(self.count, 1) / density
-        self.lengths = np.cbrt(volume)
+        self._extent = 2 * float(np.linalg.norm(self._shape, axis=1).max())
+        reach = side / 2 - self._extent
+        cutoff = min(3 * float(sigma.max()), reach) if cutoff is None else cutoff
+        if not 0 < cutoff <= reach:
+            raise ValueError(f"the cutoff must be between 0 and {reach:.4g}, got {cutoff:.4g}")
+        self.temperature, self.side, self.most, self.cutoff = temperature, side, most, cutoff
+        # What the pairs beyond the cutoff add to the energy and the virial: this times n**2.
+        third = self._size**3 / cutoff**3
+        near, far = self._depth * third**2 / cutoff**3, self._depth * third
+        terms = [(near / 9 - far / 3).sum(), (12 * near / 9 - 6 * far / 3).sum()]
+        self.tail = 2 * np.pi / side**3 * np.array(terms)
+        # The full boxes have fewer numbers each, because there it is hard to put one more.
+        edges = ((most + 1) * np.sqrt(np.linspace(0, 1, boxes + 1))).round().astype(np.intp)
+        self.high = np.clip(np.maximum(edges[1:], edges[:-1] + 1), 1, most)
+        self.low = np.minimum(edges[:-1], self.high - 1)
+        self.ideal = np.log(np.arange(1, most + 2) / side**3)
+        self.level = self.ideal
+        self.count = (self.low + self.high) // 2
         self._random = np.random.default_rng(seed)
         self._rows = np.arange(boxes)
-        room = int(self.count.max()) + 2
-        self._centres = np.full((3, boxes, room), np.nan)  # in units of the box
-        self._arms = np.zeros((3, boxes, room, len(epsilon)))  # from the centre to each atom
+        self._centres = np.full((3, boxes, most + 2), np.nan)  # in units of the box
+        self._arms = np.zeros((3, boxes, most + 2, len(epsilon)))  # from the centre to each atom
         for box, many in enumerate(self.count):
             self._centres[:, box, :many] = self._random.permutation(places(many))[:many].T
             self._arms[:, box, :many] = self._turned(many)
-        # Largest move, turn and change of volume, and how many were tried and accepted.
-        self._reach = np.stack(
-            [np.full(boxes, 0.1 * self.cutoff), np.full(boxes, 1.0), np.full(boxes, 0.02)]
-        )
-        self._tries = np.zeros((2, 3, boxes))
-        third = self._size**3 / self.cutoff**3
-        rest = self._depth * third * (third / self.cutoff**6 / 9 - 1 / 3)
-        push = self._depth * third * (4 / 9 * third / self.cutoff**6 - 2 / 3)
-        self._tail = (
-            (2 * np.pi * float(rest.sum()), 2 * np.pi * float(push.sum())) if tail else (0, 0)
-        )
-        self._extent = 2 * float(np.linalg.norm(self._shape, axis=1).max())
-        self.energy = self._total(self.lengths)[0]
-        self._solid = True
+        # Largest move and turn, and how many were tried and accepted.
+        self._reach = np.stack([np.full(boxes, 0.1 * cutoff), np.full(boxes, 1.0)])
+        self._tries = np.zeros((2, 2, boxes))
+        self.state = self._total()
 
-    # Energies ------------------------------------------------------------------------------
-
-    def _pairs(self, centre: Array, arms: Array, last: int, skip: Indices | None, lengths: Array):
-        """Energy and virial of one molecule of each box with the first ones."""
+    def _feel(self, centre: Array, arms: Array, last: int, skip: Indices | None) -> Array:
+        """Energy and virial of a molecule of each box with the first ones of its box."""
+        boxes = len(self._rows)
         apart = []
-        squares = np.zeros((len(self._rows), last))
+        squares = np.zeros((boxes, last))
         for k in range(3):
             column = self._centres[k][:, :last] - centre[k][:, None]
             column -= np.rint(column)
-            column *= lengths[:, None]
+            column *= self.side
             apart.append(column)
             squares += column * column
         if skip is not None:
             squares[self._rows, skip] = np.nan
-        near = np.flatnonzero(squares.ravel() < (self.cutoff + self._extent) ** 2)
-        box, other = np.divmod(near, last)
-        return box, other, near, apart, squares
-
-    def _feel(
-        self,
-        centre: Array,
-        arms: Array,
-        last: int,
-        skip: Indices | None,
-        lengths: Array,
-        virial: bool = False,
-    ) -> tuple[Array, Array]:
-        box, other, near, apart, squares = self._pairs(centre, arms, last, skip, lengths)
-        boxes = len(self._rows)
+        flat = squares.ravel()
+        near = np.flatnonzero(flat < (self.cutoff + self._extent) ** 2)
+        box = near // last
         if len(self._shape) == 1:
-            inverse = 1 / squares.ravel().take(near)
-            sixth = (self._size[0, 0] * inverse) ** 3
-            sixth[inverse < 1 / self.cutoff**2] = 0.0
-            scale = self._depth[0, 0] * sixth
-            energy = np.bincount(box, scale * (sixth - 1), boxes)
-            push = np.bincount(box, scale * (12 * sixth - 6), boxes) if virial else energy
-            return energy, push
-        total = np.zeros((len(near), *self._size.shape))
-        along = np.zeros_like(total)
+            sixth = (self._size[0, 0] / flat.take(near)) ** 3
+            energy = self._depth[0, 0] * sixth * (sixth - 1)
+            virial = 6 * (energy + self._depth[0, 0] * sixth * sixth)
+            return np.stack([np.bincount(box, part, boxes) for part in (energy, virial)])
+        other = near - box * last
+        total, along = np.zeros((2, len(near), *self._size.shape))
         for k in range(3):
-            centres = apart[k].ravel().take(near)[:, None, None]
-            column = centres + self._arms[k][box, other][:, None] - arms[k][box][:, :, None]
+            between = apart[k].ravel().take(near)[:, None, None]
+            column = between - arms[k][box][:, :, None] + self._arms[k][box, other][:, None]
             total += column * column
-            if virial:
-                along += column * centres
-        inverse = 1 / total
-        sixth = (self._size * inverse) ** 3
+            along += column * between
+        sixth = (self._size / total) ** 3
         sixth[total > self.cutoff**2] = 0.0
-        scale = self._depth * sixth
-        energy = np.bincount(box, (scale * (sixth - 1)).sum(axis=(1, 2)), boxes)
-        push = energy
-        if virial:
-            push = np.bincount(
-                box, (scale * (12 * sixth - 6) * inverse * along).sum(axis=(1, 2)), boxes
-            )
-        return energy, push
+        energy = self._depth * sixth * (sixth - 1)
+        virial = 6 * (energy + self._depth * sixth * sixth) * along / total
+        return np.stack(
+            [np.bincount(box, part.sum(axis=(1, 2)), boxes) for part in (energy, virial)]
+        )
 
-    def _total(self, lengths: Array) -> tuple[Array, Array]:
+    def _total(self) -> Array:
         """Energy and virial of all the pairs of each box."""
-        energy, virial = np.zeros((2, len(lengths)))
+        state = np.zeros((2, len(self._rows)))
         with np.errstate(all="ignore"):
             for i in range(1, int(self.count.max())):
-                one, push = self._feel(
-                    self._centres[:, :, i], self._arms[:, :, i], i, None, lengths, virial=True
-                )
-                energy += one
-                virial += push
-        return energy, virial
-
-    def _beyond(self, count: Array, lengths: Array) -> Array:
-        return np.asarray(self._tail[0] * count**2 / lengths**3)
-
-    # Moves ---------------------------------------------------------------------------------
+                state += self._feel(self._centres[:, :, i], self._arms[:, :, i], i, None)
+        return state
 
     def _turned(self, many: int) -> Array:
         """Atoms of some molecules with random turns, from their centres."""
@@ -227,52 +260,41 @@ class MonteCarlo:
         kind = int(len(self._shape) > 1 and random.random() < 0.5)
         after, turned = centre, arms
         if kind == 0:
-            after = centre + self._reach[0] / self.lengths * random.uniform(-1, 1, (3, boxes))
+            after = centre + self._reach[0] / self.side * random.uniform(-1, 1, (3, boxes))
             after -= np.floor(after)
         else:
             axis = random.standard_normal((boxes, 3))
-            axis *= (self._reach[1] * random.uniform(-1, 1, boxes) / np.linalg.norm(axis, axis=1))[
-                :, None
-            ]
+            angle = self._reach[1] * random.uniform(-1, 1, boxes)
+            axis *= (angle / np.linalg.norm(axis, axis=1))[:, None]
             turned = np.einsum("mij,jma->ima", Rotation.from_rotvec(axis).as_matrix(), arms)
         last = int(self.count.max())
-        before = self._feel(centre, arms, last, chosen, self.lengths)[0]
-        change = self._feel(after, turned, last, chosen, self.lengths)[0] - before
-        kept = (np.log(random.random(boxes)) < -change / self.temperature) & (self.count > 0)
+        change = self._feel(after, turned, last, chosen) - self._feel(centre, arms, last, chosen)
+        kept = np.log(random.random(boxes)) < -change[0] / self.temperature
+        kept &= self.count > 0
         rows = np.flatnonzero(kept)
         self._centres[:, rows, chosen[rows]] = after[:, rows]
         self._arms[:, rows, chosen[rows]] = turned[:, rows]
-        self.energy[rows] += change[rows]
+        self.state[:, rows] += change[:, rows]
         self._tries[0, kind] += self.count > 0
         self._tries[1, kind] += kept
 
-    def _exchange(self) -> None:
-        """Put or take a molecule of each box, or move it from one box to the next one."""
+    def _exchange(self) -> tuple[Array, Array]:
+        """Put or take a molecule of each box, and return if it enters and its energy."""
         random = self._random
         boxes = len(self._rows)
-        if self._phases:
-            side = np.repeat(random.random(boxes // 2) < 0.5, 2)
-            enter = side == (self._rows % 2 == 0)
-        else:
-            enter = random.random(boxes) < 0.5
+        enter = random.random(boxes) < 0.5
         chosen = np.where(enter, self.count, (random.random(boxes) * self.count).astype(np.intp))
         centre = np.where(enter, random.random((3, boxes)), self._centres[:, self._rows, chosen])
         arms = np.where(enter[:, None], self._turned(boxes), self._arms[:, self._rows, chosen])
-        last = int(self.count.max()) + 1
-        energy = self._feel(centre, arms, last, chosen, self.lengths)[0]
+        change = self._feel(centre, arms, int(self.count.max()) + 1, chosen)
+        lower = np.where(enter, self.count, self.count - 1)
+        energy = (change[0] + self.tail[0] * (2 * lower + 1)) / self.temperature
         sign = np.where(enter, 1, -1)
         after = self.count + sign
-        volume = self.lengths**3
-        rest = self._beyond(after, self.lengths) - self._beyond(self.count, self.lengths)
-        cost = (sign * energy + rest) / self.temperature
-        cost += np.where(enter, np.log(after / volume), np.log(volume / self.count))
-        if self._phases:
-            cost = np.repeat(cost[::2] + cost[1::2], 2)
-            kept = np.repeat(np.log(random.random(boxes // 2)), 2) < -cost
-        else:
-            cost -= sign * np.log(self.fugacity / self.temperature)
-            kept = np.log(random.random(boxes)) < -cost
-        self.energy[kept] += (sign * energy)[kept]
+        cost = sign * (energy + self.ideal[lower] - self.level[lower])
+        kept = np.log(random.random(boxes)) < -cost
+        kept &= (after >= self.low) & (after <= self.high)
+        self.state[:, kept] += (sign * change)[:, kept]
         rows = np.flatnonzero(kept & enter)
         self._centres[:, rows, self.count[rows]] = centre[:, rows]
         self._arms[:, rows, self.count[rows]] = arms[:, rows]
@@ -283,101 +305,141 @@ class MonteCarlo:
         self._centres[:, rows, chosen[rows]] = self._centres[:, rows, end]
         self._arms[:, rows, chosen[rows]] = self._arms[:, rows, end]
         self._centres[:, rows, end] = np.nan
-        if self.count.max() + 2 > self._centres.shape[2]:
-            more = self._centres.shape[2] // 2
-            self._centres = np.concatenate(
-                [self._centres, np.full((3, boxes, more), np.nan)], axis=2
-            )
-            self._arms = np.concatenate(
-                [self._arms, np.zeros((3, boxes, more, len(self._shape)))], axis=2
-            )
+        return enter, energy
 
-    def _breathe(self) -> None:
-        """Change the volume of each box."""
-        random = self._random
-        volume = self.lengths**3
-        if self._phases:
-            pairs = volume.reshape(-1, 2)
-            whole = pairs.sum(axis=1)
-            grow = self._reach[2, ::2] * random.uniform(-1, 1, len(whole))
-            ratio = pairs[:, 0] / pairs[:, 1] * np.exp(grow)
-            after = np.stack([whole * ratio / (1 + ratio), whole / (1 + ratio)], axis=1).ravel()
-        else:
-            after = volume * np.exp(self._reach[2] * random.uniform(-1, 1, len(volume)))
-        lengths = np.cbrt(after)
-        energy = self._total(lengths)[0]
-        rest = self._beyond(self.count, lengths) - self._beyond(self.count, self.lengths)
-        cost = (energy - self.energy + rest) / self.temperature
-        cost -= (self.count + 1) * np.log(after / volume)
-        cost[lengths < 2 * self.cutoff] = np.inf
-        if self._phases:
-            cost = np.repeat(cost[::2] + cost[1::2], 2)
-            kept = np.repeat(np.log(random.random(len(cost) // 2)), 2) < -cost
-        else:
-            cost += self.pressure * (after - volume) / self.temperature
-            kept = np.log(random.random(len(cost))) < -cost
-        self.lengths = np.where(kept, lengths, self.lengths)
-        self.energy = np.where(kept, energy, self.energy)
-        self._tries[0, 2] += 1
-        self._tries[1, 2] += kept
-
-    def _sweep(self) -> None:
-        """Try as many moves as molecules, and one change of the volume."""
-        exchange = self._open or self._phases
+    def run(self, moves: int) -> Counts:
+        """Move a molecule of each box and put or take another one, many times."""
+        size, boxes = self.most + 1, len(self._rows)
+        ways, counts = np.empty((2, moves, boxes), dtype=np.intp)
+        energies = np.empty((moves, boxes))
+        seen = np.zeros((3, size))
         with np.errstate(all="ignore"):
-            for _ in range(max(int(self.count.max()), 1)):
-                if exchange and self._random.random() < 0.5:
-                    self._exchange()
-                else:
-                    self._move()
-            if self._squeezed or self._phases:
-                self._breathe()
+            for k in range(moves):
+                self._move()
+                for part, weight in zip(seen, (None, *self.state), strict=True):
+                    part += np.bincount(self.count, weight, size)
+                counts[k] = self.count
+                ways[k], energies[k] = self._exchange()
+            group = np.floor((energies - _LEAST) / _WIDTH)
+        rest = ~((group >= 0) & (group < _GROUPS))
+        group[rest], energies[rest] = _GROUPS, 0.0
+        index = (group.astype(np.intp) + (_GROUPS + 1) * (counts + size * (1 - ways))).ravel()
+        self.state = self._total()
+        shape = (2, size, _GROUPS + 1)
+        tally = [np.bincount(index, w, np.prod(shape)) for w in (None, energies.ravel())]
+        return Counts(np.reshape(tally, (2, *shape)), seen)
 
     def _tune(self) -> None:
-        """Change the size of the moves, so that some 40 % of them are accepted."""
+        """Change the size of the moves, so that some 30 % of them are accepted."""
         tries, kept = self._tries
-        share = np.divide(kept, tries, out=np.full(tries.shape, 0.4), where=tries > 0)
-        self._reach *= np.clip(share / 0.4, 0.5, 2.0)
-        self._reach[0] = np.minimum(self._reach[0], self.lengths / 2)
+        share = np.divide(kept, tries, out=np.full(tries.shape, 0.3), where=tries > 0)
+        self._reach *= np.clip(share / 0.3, 0.5, 2.0)
+        self._reach[0] = np.minimum(self._reach[0], self.side / 2)
         self._reach[1] = np.minimum(self._reach[1], np.pi)
-        self._reach[2] = np.minimum(self._reach[2], 0.5)
         self._tries[:] = 0
 
-    def relax(self, sweeps: int) -> None:
-        """Bring the boxes to equilibrium, and choose the size of the moves.
-
-        The first time, a quarter of the sweeps are at a temperature that is 5 times higher, and
-        with closed boxes, to melt the crystal of the start.
-        """
-        if self._solid:
-            self._solid = False
-            usual, self.temperature = self.temperature, 5 * self.temperature
-            with np.errstate(all="ignore"):
-                for k in range(sweeps // 4 * int(self.count.max())):
+    def cool(self, moves: int) -> None:
+        """Melt the crystal of the start, and cool it little by little, with closed boxes."""
+        usual = self.temperature
+        with np.errstate(all="ignore"):
+            for hot in np.geomspace(3, 1, 20):
+                self.temperature = hot * usual
+                for _ in range(moves // 20):
                     self._move()
-                    if k % 1000 == 999:
-                        self._tune()
-            self.temperature = usual
-            self.energy = self._total(self.lengths)[0]
-        for k in range(sweeps):
-            self._sweep()
-            if k % 10 == 9:
                 self._tune()
-                self.energy = self._total(self.lengths)[0]
+        self.temperature = usual
+        self.state = self._total()
 
-    def run(self, sweeps: int, every: int = 1) -> Samples:
-        """Move the molecules, and save a sample from time to time."""
-        frames = sweeps // every
-        count, volume, energy, pressure = np.empty((4, frames, len(self._rows)))
-        for k in range(1, sweeps + 1):
-            self._sweep()
-            if k % every == 0:
-                frame = k // every - 1
-                self.energy, virial = self._total(self.lengths)
-                volume[frame] = self.lengths**3
-                count[frame] = self.count
-                energy[frame] = self.energy + self._beyond(self.count, self.lengths)
-                pressure[frame] = (self.count * self.temperature + virial / 3) / volume[
-                    frame
-                ] + self._tail[1] * (self.count / volume[frame]) ** 2
-        return Samples(count, volume, energy, pressure, self.mass)
+    def settle(self, moves: int) -> None:
+        """Find a first value of the level with some moves."""
+        ways = self.run(moves).ways
+        self._tune()
+        # The molecules that enter and leave the same number: here it does not matter.
+        self._fit(ways[:, 0, :-1], ways[:, 1, :-1])
+
+    def fit(self, counts: Counts) -> Array:
+        """Find the level where each number of molecules is as likely as the next one."""
+        return self._fit(counts.ways[:, 0, :-1], counts.ways[:, 1, 1:])
+
+    def _fit(self, enter: Array, leave: Array) -> Array:
+        """Fit the level to the molecules that enter and the ones that leave.
+
+        For the same energy, the ratio of both says the activity (Bennett, 1976). All the
+        numbers are fitted at the same time with a smooth curve, with the maximum likelihood.
+        """
+        size = self.most
+        ends = np.linspace(0, size - 1, size // 10 + 1)
+        knots = np.concatenate([ends[[0] * 3], ends, ends[[-1] * 3]])
+        basis = BSpline.design_matrix(np.arange(size), knots, 3).toarray()
+        bend = np.diff(np.eye(basis.shape[1]), 2, axis=0)
+        stiff = bend.T @ bend + 1e-6 * np.eye(basis.shape[1])  # it only matters without data
+        tries = np.stack([enter[0].sum(axis=1), leave[0].sum(axis=1)])
+        both = np.all(tries > 0, axis=0)
+        rows = basis[both]
+        many = np.stack([enter[0, both, :-1], leave[0, both, :-1]])
+        energy = np.stack([enter[1, both, :-1], leave[1, both, :-1]]) / np.maximum(many, 1)
+        energy += np.log(tries[0, both] / tries[1, both])[:, None]
+        values = np.linalg.lstsq(basis, (self.level - self.ideal)[:-1], rcond=None)[0]
+        for _ in range(200):
+            chance = expit(energy - (rows @ values)[:, None])  # to be one that enters
+            slope = (many[1] * chance[1] - many[0] * (1 - chance[0])).sum(axis=1)
+            weight = (many * chance * (1 - chance)).sum(axis=(0, 2))
+            step = np.linalg.solve(
+                rows.T @ (weight[:, None] * rows) + stiff, rows.T @ slope - stiff @ values
+            )
+            largest = float(np.abs(step).max())
+            values += step * min(1.0, 2 / max(largest, 1e-300))
+            if largest < 1e-6:
+                break
+        found = basis @ values
+        self.level = self.ideal + np.append(found, found[-1])
+        return self.level[:-1]
+
+    def boiling(self, counts: Counts) -> Array:
+        """Vapour pressure, molecules per volume of the vapour and the liquid, and heat."""
+        level = self.fit(counts)
+        volume, number = self.side**3, np.arange(self.most + 1)
+        times, energy, virial = counts.seen
+        energy = energy / np.maximum(times, 1) + self.tail[0] * number**2
+        virial = virial / np.maximum(times, 1) + self.tail[1] * number**2
+        push = (number * self.temperature + virial / 3) / volume
+        # The vapour is the part with less molecules than the ones where a drop appears.
+        low = int(np.argmax(np.maximum.accumulate(level) - level))
+        top = int(np.argmax(level[: low + 1]))
+        if level[top] - level[low] < 0.1:
+            raise ValueError("there is no boiling at this temperature, or the density is too low")
+        gas = number[: top + 1]
+        summed = np.append(0, np.cumsum(level))
+        liquid, pressure = 0.93 * self.most, 0.0
+        for _ in range(100):
+            # The forces of the liquid make the same pressure, as a mean over its numbers.
+            near = (np.abs(number / liquid - 1) < 0.1) & (times > 0)
+            curve = np.polynomial.Polynomial.fit(
+                number[near], push[near], 2, w=np.sqrt(times[near])
+            )
+            slope = max(float(curve.deriv()(liquid)), 1e-3 * self.temperature / volume)
+            spread = liquid * self.temperature / (volume * slope)
+            change = float((pressure - curve(liquid) - curve.deriv(2)(liquid) * spread / 2) / slope)
+            liquid += float(np.clip(change, -0.02 * liquid, 0.02 * liquid))
+            if liquid > 0.98 * self.most:
+                raise ValueError("the liquid does not fit: the density is too low")
+            # At the vapour pressure, a box with vapour is as likely as one with liquid.
+            needed = float(np.interp(liquid, number, summed) - np.log(2 * np.pi * spread) / 2)
+
+            def balance(activity: float) -> float:
+                return liquid * activity - needed - logsumexp(gas * activity - summed[gas])
+
+            activity = float(brentq(balance, level[0] - 50, level[top] + 50))
+            weights = gas * activity - summed[gas]
+            pressure = self.temperature / volume * float(logsumexp(weights))
+            if abs(change) < 1e-6 * liquid:
+                break
+        chance = np.exp(weights - weights.max())
+        chance /= chance.sum()
+        vapour = float(chance @ gas)
+        inside = np.polynomial.Polynomial.fit(
+            number[near], energy[near], 2, w=np.sqrt(times[near])
+        )(liquid)
+        heat = (chance @ energy[gas] + pressure * volume) / vapour
+        heat -= (inside + pressure * volume) / liquid
+        return np.array([pressure, vapour / volume, liquid / volume, heat])
