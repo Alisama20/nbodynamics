@@ -130,9 +130,9 @@ def boiling(
             break
         try:
             liquid, spread = boxes.boiling(boxes.run(3).total())[[2, 4]]
-        except ValueError as error:
-            if "fit" not in str(error):
-                raise
+        except ValueError as problem:
+            if "fit" not in str(problem):
+                break  # close to the critical point, only the whole run says it
             number *= 1.1
             continue
         better = float(liquid * (1.05 + 2 * spread))
@@ -187,7 +187,7 @@ def _guess(molecule: Molecule, temperature: float, random: np.random.Generator) 
     critical = float(brentq(second, 0.1 * deep, 10 * deep))
     below = max(1 - temperature / critical, 0.04)
     liquid = 0.175 / volume * (1 + 0.75 * below + 1.75 * below ** (1 / 3))
-    return liquid * (1 + 0.045 * below**-0.6)
+    return float(liquid * (1 + 0.045 * below**-0.6))
 
 
 def _curve(numbers: Indices, values: Array, times: Array, middle: float) -> Polynomial:
@@ -383,7 +383,7 @@ class Boxes:
     def relax(self) -> None:
         """Take the molecules apart, because they start anywhere."""
         size = float(np.sqrt(self._size.max()))
-        usual = 25 * float(self._depth.sum()) / size
+        usual = 25 * float(self._depth.sum()) / size or 1.0
         arm = np.sqrt(self._inertia)[:, None, None, None]
         with np.errstate(all="ignore"):
             for _ in range(30):
@@ -548,7 +548,9 @@ class Boxes:
         low = int(np.argmax(np.maximum.accumulate(level) - level))
         top = int(np.argmax(level[: low + 1]))
         if level[top] - level[low] < 0.1:
-            raise ValueError("the liquid does not boil at this temperature: it is not one")
+            raise ValueError(
+                "it does not boil: the temperature is close to the critical one, or above"
+            )
         gas = number[: top + 1]
         summed = np.append(0, np.cumsum(level))
 
