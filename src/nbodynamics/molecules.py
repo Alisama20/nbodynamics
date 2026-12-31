@@ -16,13 +16,12 @@ from nbodynamics.charges import Coulomb
 from nbodynamics.crystals import crystal
 from nbodynamics.forces import Array, Force, Indices, LennardJones
 from nbodynamics.simulation import Simulation
-from nbodynamics.units import BOLTZMANN, COULOMB
+from nbodynamics.units import BOLTZMANN, COULOMB, GRAM
 
 __all__ = ["MOLECULES", "Liquid", "Molecule", "liquid"]
 
 _KJ = 1 / 96.48533212  # one kJ/mol in eV
 _KCAL = 4.184 * _KJ
-GRAM = 0.602214076  # one g/cm^3 in atomic masses per Å^3
 
 
 @dataclass(frozen=True, eq=False)

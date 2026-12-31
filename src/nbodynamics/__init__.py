@@ -20,13 +20,14 @@ from nbodynamics.orbits import (
 )
 from nbodynamics.salts import SALTS, TosiFumi
 from nbodynamics.simulation import Langevin, Simulation, Trajectory
-from nbodynamics.units import BAR, BOLTZMANN, COULOMB, FEMTOSECOND
+from nbodynamics.units import BAR, BOLTZMANN, COULOMB, FEMTOSECOND, GRAM
 
 __all__ = [
     "BAR",
     "BOLTZMANN",
     "COULOMB",
     "FEMTOSECOND",
+    "GRAM",
     "GRAVITY",
     "LIGHT",
     "MOLECULES",

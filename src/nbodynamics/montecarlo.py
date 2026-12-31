@@ -14,7 +14,8 @@ from scipy.spatial.transform import Rotation
 from scipy.special import expit, logsumexp
 
 from nbodynamics.forces import Array, Indices
-from nbodynamics.molecules import GRAM, MOLECULES, Molecule
+from nbodynamics.molecules import MOLECULES, Molecule
+from nbodynamics.units import GRAM
 
 __all__ = ["Boiling", "boiling"]
 

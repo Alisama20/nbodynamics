@@ -3,6 +3,7 @@ import pytest
 
 from nbodynamics import (
     BOLTZMANN,
+    GRAM,
     MOLECULES,
     LennardJones,
     Molecule,
@@ -10,7 +11,6 @@ from nbodynamics import (
     boiling,
     montecarlo,
 )
-from nbodynamics.molecules import GRAM
 from nbodynamics.montecarlo import Boxes
 
 ATOM = Molecule(["A"], [[0.0, 0, 0]], [1.0], [0.0], [1.0], [1.0])

@@ -25,6 +25,7 @@ from nbodynamics import (
     BOLTZMANN,
     COULOMB,
     FEMTOSECOND,
+    GRAM,
     Coulomb,
     Langevin,
     Simulation,
@@ -36,7 +37,6 @@ from nbodynamics import (
 
 RESULTS = Path(__file__).with_suffix(".json")
 IMAGES = Path(__file__).parent.parent / "docs" / "images"
-GRAM = 6.02214076e23 * 1e-24  # g / cm^3, in atomic masses over angstrom^3
 SIEMENS = 1.602176634e4 * FEMTOSECOND  # e^2 / (eV angstrom time), in S / cm
 SPREAD = 0.1 * FEMTOSECOND  # angstrom^2 over time, in cm^2 / s
 STEP = 4 * FEMTOSECOND
@@ -66,7 +66,7 @@ def melt(salt, temperature, density, seed, cells=4):
     pair = TosiFumi(salt, [1, -1]).masses.sum()
     solid = crystal("rock salt", cells, (4 * pair / (density * GRAM)) ** (1 / 3))
     charges = 1 - 2 * solid.kinds
-    ions = TosiFumi(salt, charges, CUTOFF, smooth=False)
+    ions = TosiFumi(salt, charges, CUTOFF, smooth=False, tail=True)
     forces = [ions, Coulomb(charges, COULOMB, CUTOFF)]
     start = solid.positions
     hot = Langevin(2500 * BOLTZMANN, friction=0.1)
@@ -74,19 +74,18 @@ def melt(salt, temperature, density, seed, cells=4):
     liquid.run(STEP / 2, 4000, 4000)
     liquid.bath = Langevin(temperature * BOLTZMANN, friction=0.1)
     liquid.run(STEP, 4000, 4000)
-    return liquid, ions, charges
+    return liquid, charges
 
 
 def pressure(case):
     """Mean pressure (bar) with a heat bath, in 40 ps."""
-    liquid, ions, charges = melt(*case)
-    run = liquid.run(STEP, 10000, 10)
-    return (run.pressure.mean() + ions.tail(len(charges) / np.prod(liquid.box))[1]) / BAR
+    run = melt(*case)[0].run(STEP, 10000, 10)
+    return run.pressure.mean() / BAR
 
 
 def motion(case):
     """Slopes of the displacements of both ions and of the total dipole, without a bath."""
-    liquid, _, charges = melt(*case)
+    liquid, charges = melt(*case)
     liquid.bath = None
     run = liquid.run(STEP, 25000, 10)
     paths = run.relative
@@ -101,7 +100,7 @@ def motion(case):
 
 def structure(case):
     """Radial distribution of the three pairs of ions, in 40 ps."""
-    liquid, _, charges = melt(*case)
+    liquid, charges = melt(*case)
     run = liquid.run(STEP, 10000, 50)
     plus, minus = run.positions[:, charges > 0], run.positions[:, charges < 0]
     distance, opposite = radial_distribution(plus, liquid.box, 90, 9.0, others=minus)
