@@ -557,33 +557,44 @@ class Boxes:
         top = int(np.argmax(level[: low + 1]))
         if level[top] - level[low] < 0.1:
             raise ValueError(_ABOVE)
-        gas = number[: top + 1]
+        gas = number[: max(top, 1) + 1]
         summed = np.append(0, np.cumsum(level))
 
         def balance(activity: float, liquid: float, needed: float) -> float:
             """Likelihood of the liquid over the one of the vapour, as a logarithm."""
             return float(liquid * activity - needed - logsumexp(gas * activity - summed[gas]))
 
-        liquid, pressure = 0.93 * self.most, 0.0
-        for _ in range(100):
-            # The forces of the liquid make the same pressure, as a mean over its numbers.
-            curve = _curve(number, push, times, liquid)
-            slope = max(float(curve.deriv()(liquid)), 1e-3 * self.temperature / volume)
-            spread = liquid * self.temperature / (volume * slope)
-            change = float((pressure - curve(liquid) - curve.deriv(2)(liquid) * spread / 2) / slope)
-            liquid += float(np.clip(change, -0.02 * liquid, 0.02 * liquid))
-            if liquid > 0.98 * self.most:
-                raise ValueError("the liquid does not fit: the density is too low")
+        def vapour_of(liquid: float) -> tuple[float, float, Array]:
+            """Pressure of the vapour next to a liquid, spread of the latter, and weights."""
+            slope = float(_curve(number, push, times, liquid).deriv()(liquid))
+            spread = liquid * self.temperature / max(volume * slope, 1e-3 * self.temperature)
             # At the vapour pressure, a box with vapour is as likely as one with liquid.
             needed = float(np.interp(liquid, number, summed) - np.log(2 * np.pi * spread) / 2)
             ends = level[0] - 50, level[top] + 50
             if balance(ends[1], liquid, needed) <= 0:
                 raise ValueError(_ABOVE)
-            activity = float(brentq(balance, *ends, args=(liquid, needed)))
-            weights = gas * activity - summed[gas]
-            pressure = self.temperature / volume * float(logsumexp(weights))
-            if abs(change) < 1e-6 * liquid:
-                break
+            weights = gas * float(brentq(balance, *ends, args=(liquid, needed))) - summed[gas]
+            pressure = self.temperature / volume * float(np.logaddexp(0, logsumexp(weights[1:])))
+            return pressure, spread, weights
+
+        def surplus(liquid: float) -> float:
+            """Pressure that the forces of a liquid make, minus the one of its vapour."""
+            return float(_curve(number, push, times, liquid)(liquid)) - vapour_of(liquid)[0]
+
+        # From a full box down, the liquid is the first one with the pressure of its vapour.
+        less = 0.98 * self.most
+        if surplus(less) <= 0:
+            raise ValueError("the liquid does not fit: the density is too low")
+        while surplus(less) > 0:
+            less -= 1
+            if less <= top + 1:
+                raise ValueError(_ABOVE)
+        liquid = float(brentq(surplus, less, less + 1))
+        # Its pressure is a mean over its numbers, and that moves it a bit, by some 0.1 %.
+        bend = float(_curve(number, push, times, liquid).deriv(2)(liquid))
+        shift = bend * vapour_of(liquid)[1] ** 2 * volume / (2 * liquid * self.temperature)
+        liquid -= float(np.clip(shift, -0.02 * liquid, 0.02 * liquid))
+        pressure, spread, weights = vapour_of(liquid)
         chance = np.exp(weights - weights.max())
         chance /= chance.sum()
         vapour = float(chance @ gas)

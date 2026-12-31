@@ -186,11 +186,25 @@ def test_boiling_of_lennard_jones(guess, monkeypatch):
         assert 0 < getattr(found.error, name) < spread * value, name
 
 
+@pytest.mark.parametrize("seed", [1, 3, 22])
+def test_a_box_that_is_too_light(seed):
+    # The liquid has a density of 0.75. Some seeds gave a false one, below the one of the box.
+    with pytest.raises(ValueError, match="too low"):
+        boiling(ATOM, 0.9, density=0.65 / GRAM, molecules=60, sweeps=10, seed=seed)
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_a_vapour_with_less_than_one_molecule(seed):
+    # It is so cold that even two molecules make a drop. The vapour is then an ideal gas.
+    found = boiling(ATOM, 0.4, density=1.06 / GRAM, molecules=50, sweeps=10, seed=seed)
+    assert 5e-7 < found.pressure < 3e-6
+    assert found.vapour * GRAM == pytest.approx(found.pressure / 0.4, rel=0.001)
+    assert 6 < found.heat < 7.2
+
+
 def test_what_does_not_boil():
     with pytest.raises(ValueError, match="does not boil"):
         boiling(ATOM, 3.0, molecules=50, sweeps=10, seed=1)
-    with pytest.raises(ValueError, match="too low"):
-        boiling(ATOM, 0.9, density=0.65 / GRAM, molecules=60, sweeps=10, seed=1)
     with pytest.raises(ValueError, match="without attraction"):
         boiling(Molecule(["A"], [[0.0, 0, 0]], [1.0], [0.0], [0.0], [1.0]), 1.0)
 
