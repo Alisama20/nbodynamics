@@ -223,7 +223,16 @@ With `pressure`, the volume of the box changes until the liquid has that pressur
 
 with $`M`$ the number of molecules and $`E`$ the potential energy. The molecules keep their shape. The largest factor adapts, so that it keeps between a quarter and three quarters of the changes. This only needs energies, so the volumes have the exact distribution whatever the error of the measured pressure is. The box changes its size and not its shape.
 
-PRESSURE_TABLE
+Three liquids at 1 bar, with 14 runs of 40 ps ([`pressure.py`](../benchmarks/pressure.py)):
+
+| | This library | The same potential, other programs | Measured |
+|---|---|---|---|
+| Density of water, SPC/E at 298 K (g/cm³) | 0.9994 ± 0.0006 | 0.9985 ± 0.0005 | 0.9970 [40] |
+| How much it shrinks (10⁻⁶ per bar) | 42 ± 3 | 45 ± 2 | 45.2 [40] |
+| Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.002 | 1.739 ± 0.002 | 1.836 [26] |
+| Density of molten NaCl at 1082 K (g/cm³) | 1.464 ± 0.001 | 1.465 [10] | 1.552 [25] |
+
+The other programs are OpenMM for the first three, in my runs, and the published value for NaCl. In the last two, the densities at constant volume are 1.739 ± 0.005 and 1.457 ± 0.003.
 
 How soft a liquid is comes from how much its volume changes, $`\kappa = \langle\delta V^2\rangle/(\langle V\rangle k_BT)`$.
 
@@ -252,7 +261,7 @@ At low temperature, $`\ell_n`$ goes up, then down, and then up again. The first 
 
 and at the vapour pressure the liquid has the same total likelihood as the vapour. The density of the liquid comes from its forces: it is the one with that pressure. The heat comes from the energies of both.
 
-**Errors.** The boxes make 8 groups that do not know of each other, so the errors come from leaving out each group in turn. In a cold liquid, the runs differ by some 1.3 times these errors, because the boxes share the $`\ell_n`$ that they find on the way.
+**Errors.** The boxes make 8 groups that do not know of each other, so the errors come from leaving out each group in turn. Each box has the numbers of its neighbours too, and not more. With wider ranges, the runs of a cold liquid differed 1.3 times more than their errors, because all the boxes share the $`\ell_n`$ that they find on the way. Now 28 runs of Lennard-Jones at 0.75 differ 0.9 times their errors, and 28 runs of ethane at 160 K, 1.1 times.
 
 **The first density.** The full box has to be a bit denser than the liquid. At the critical point, the second virial coefficient is some $`-6`$ times the volume of a molecule [32], and the densities of simple liquids follow the same law [33]. That is good to 10 %, and then the first boxes correct it.
 
@@ -355,3 +364,4 @@ The rest is relativity, the asteroids and the Moon.
 37. U. Setzmann and W. Wagner, *A new equation of state and tables of thermodynamic properties for methane*, J. Phys. Chem. Ref. Data **20**, 1061 (1991).
 38. D. Bücker and W. Wagner, *A reference equation of state for the thermodynamic properties of ethane*, J. Phys. Chem. Ref. Data **35**, 205 (2006).
 39. J. Smukala, R. Span and W. Wagner, *New equation of state for ethylene*, J. Phys. Chem. Ref. Data **29**, 1053 (2000).
+40. G. S. Kell, *Density, thermal expansivity, and compressibility of liquid water from 0 to 150 °C*, J. Chem. Eng. Data **20**, 97 (1975).

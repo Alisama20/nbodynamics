@@ -202,12 +202,13 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | Diffusion of water, SPC/E at 298 K (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 | simulation [7] |
 | Dielectric constant of the same water | 74 ± 4 | 71.5 | simulation [8] |
 | Side of the cube of 16 crystals | 0.4 to 1.7 % shorter | | measured [2] |
-| Density of molten NaCl at 1082 K (g/cm³) | 1.457 ± 0.003 | 1.465 | simulation [3] |
+| Density of water, SPC/E at 298 K and 1 bar (g/cm³) | 0.9994 ± 0.0006 | 0.9985 ± 0.0005 | OpenMM, my run |
+| Density of molten NaCl at 1082 K and 1 bar (g/cm³) | 1.464 ± 0.001 | 1.465 | simulation [3] |
 | First peak of Na-Cl at 1550 K: distance (Å) and height | 2.55 and 3.45 | 2.6 and 3.5 | simulation [4] |
 | Diffusion of Na and Cl at 1550 K (10⁻⁵ cm²/s) | 16.2 ± 0.2 and 14.8 ± 0.2 | 16 and 14 | simulation [4] |
 | Density of molten NaNO₃ at 673 K (g/cm³) | 1.757 ± 0.003 | 1.759 ± 0.003 | OpenMM, my run |
-| Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.005 | 1.739 ± 0.002 | OpenMM, my run |
-| The same | 1.739 ± 0.005 | 1.836 | measured [9] |
+| Density of solar salt at 673 K and 1 bar (g/cm³) | 1.739 ± 0.002 | 1.739 ± 0.002 | OpenMM, my run |
+| The same | 1.739 ± 0.002 | 1.836 | measured [9] |
 | Diffusion of the nitrate and the sodium in the same NaNO₃ (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | OpenMM, my run |
 | Forces in water and in molten nitrates | | different by less than 1 in 10,000 | [OpenMM](benchmarks/another_program.py) |
 | Vapour pressure of ethane at 240 K, with the same potential (bar) | 12.01 ± 0.04 | 12.00 | simulation [10] |

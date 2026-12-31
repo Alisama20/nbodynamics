@@ -497,10 +497,14 @@ class Boxes:
         return self._fit(counts.ways[:, 0, :-1], counts.ways[:, 1, 1:])
 
     def widen(self) -> None:
-        """Let each box have the numbers of its neighbours, so that many boxes have each one."""
+        """Let each box have the numbers of its neighbours too, so that several have each one.
+
+        With wider ranges, the errors of a cold liquid come out 1.3 times too small. All the boxes
+        share the level, and if it is a bit wrong, they drift together for a long time.
+        """
         end = len(self._rows) - 1
-        self.low = self.low[np.maximum(self._rows - _PARTS // 2, 0)]
-        self.high = self.high[np.minimum(self._rows + _PARTS // 2, end)]
+        self.low = self.low[np.maximum(self._rows - 1, 0)]
+        self.high = self.high[np.minimum(self._rows + 1, end)]
 
     def _fit(self, enter: Array, leave: Array) -> Array:
         """Fit the level to the molecules that enter and the ones that leave.
