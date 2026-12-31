@@ -104,8 +104,8 @@ def boiling(
 
     >>> from nbodynamics import BAR, BOLTZMANN
     >>> methane = boiling("methane", 111.7 * BOLTZMANN, seed=1)  # doctest: +SKIP
-    >>> methane.pressure / BAR  # doctest: +SKIP
-    1.0
+    >>> round(methane.pressure / BAR, 1)  # doctest: +SKIP
+    1.1
     """
     if isinstance(molecule, str):
         if molecule not in MOLECULES:

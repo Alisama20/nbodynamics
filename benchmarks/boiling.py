@@ -17,6 +17,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import FuncFormatter
+from scipy.interpolate import CubicSpline, PchipInterpolator
 
 from nbodynamics import BAR, BOLTZMANN, GRAM, Molecule, boiling
 
@@ -123,34 +124,46 @@ def critical(temperatures, values, errors):
     return np.mean(found, axis=0), np.std(found, axis=0)
 
 
+def measured(name):
+    """Smooth curves through the measured values: densities, their temperatures, and pressure."""
+    temperatures = np.array(list(MEASURED[name]), dtype=float)
+    values = np.array(list(MEASURED[name].values()))
+    top, middle = CRITICAL[name]
+    # In this variable the densities are smooth up to the critical point.
+    near = np.append((1 - temperatures / top) ** 0.326, 0)
+    fine = np.linspace(0, near[0], 100)
+    vapour, fluid = (
+        PchipInterpolator(near[::-1], np.append(values[:, k], middle)[::-1])(fine) for k in (1, 2)
+    )
+    heights = top * (1 - fine ** (1 / 0.326))
+    warm = np.linspace(temperatures[0], temperatures[-1], 100)
+    line = CubicSpline(-1 / temperatures, np.log(values[:, 0]))
+    densities = np.concatenate([vapour[::-1], fluid])
+    return densities, np.concatenate([heights[::-1], heights]), warm, np.exp(line(-1 / warm))
+
+
 def draw(results):
     """Densities and vapour pressure of the three gases, simulated and measured."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(8.4, 3.9), layout="constrained")
+    points = {"fmt": "o", "ms": 5.5, "mec": "white", "mew": 0.8}
+    places = {"methane": (0, 9), "ethylene": (-6, 9), "ethane": (6, -28)}
     for name, color in COLORS.items():
-        temperatures, values, errors = (np.array(x) for x in results[name])
-        top, middle = CRITICAL[name]
-        real = np.array([MEASURED[name][t] for t in temperatures.tolist()])
-        curve = np.append(real[:, 1], np.append(middle, real[::-1, 2]))
-        heights = np.append(temperatures, np.append(top, temperatures[::-1]))
-        left.plot(curve, heights, color=color, lw=1.6)
-        right.semilogy(temperatures, real[:, 0], color=color, lw=1.6)
+        temperatures, values, errors = results[name]
+        densities, heights, warm, pressures = measured(name)
+        left.plot(densities, heights, color=color, lw=1.6)
+        right.semilogy(warm, pressures, color=color, lw=1.6)
         for k in (1, 2):
-            left.errorbar(
-                values[:, k], temperatures, xerr=2 * errors[:, k], fmt="o", ms=5.5, color=color,
-                mec="white", mew=0.8,
-            )  # fmt: skip
-        right.errorbar(
-            temperatures, values[:, 0], 2 * errors[:, 0], fmt="o", ms=5.5, color=color,
-            mec="white", mew=0.8,
-        )  # fmt: skip
-        left.annotate(name.capitalize(), (middle, top), (0, 5), textcoords="offset points",
-                      ha="center", color="0.2")  # fmt: skip
-        place = {"methane": (0, -14), "ethylene": (-14, 12), "ethane": (16, -16)}[name]
-        right.annotate(name.capitalize(), (temperatures[3], real[3, 0]), place,
-                       textcoords="offset points", ha="right" if place[0] < 0 else "left",
-                       color="0.2")  # fmt: skip
+            left.errorbar(values[:, k], temperatures, xerr=2 * errors[:, k], color=color, **points)
+        right.errorbar(temperatures, values[:, 0], 2 * errors[:, 0], color=color, **points)
+        text = {"textcoords": "offset points", "ha": "center", "color": "0.2"}
+        # Ethylene is below its curve, because the one of ethane is just above.
+        away = (0, -14) if name == "ethylene" else (0, 5)
+        top, middle = CRITICAL[name]
+        left.annotate(name.capitalize(), (middle, top), away, **text)
+        right.annotate(name.capitalize(), (warm[-1], values[-1, 0]), places[name], **text)
     left.set(xlabel="Density (g / cm$^3$)", ylabel="Temperature (K)", ylim=(90, 330))
-    right.set(xlabel="Temperature (K)", ylabel="Vapour pressure (bar)", ylim=(0.08, 70))
+    right.set(xlabel="Temperature (K)", ylabel="Vapour pressure (bar)", ylim=(0.08, 90))
+    right.set_xlim(90, 300)
     right.yaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
     line = left.plot([], [], color="0.4", lw=1.6, label="Measured")
     point = left.plot([], [], "o", ms=5.5, color="0.4", label="Simulation")
@@ -185,7 +198,7 @@ def analyse(runs):
             print(line)
         point, error = critical(np.array(list(table)), np.array(values), np.array(errors))
         print(f"{name}: critical point {point} +- {error}, published {CRITICAL[name]}")
-        results[name] = list(table), np.array(values), np.array(errors)
+        results[name] = np.array(list(table)), np.array(values), np.array(errors)
     return results
 
 
