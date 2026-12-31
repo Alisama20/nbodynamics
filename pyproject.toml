@@ -4,19 +4,21 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nbodynamics"
-description = "Molecular dynamics and gravity with symplectic integrators"
+description = "Molecular dynamics, Monte Carlo and gravity with symplectic integrators"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "A. S. Amari Rabah" }]
 keywords = [
     "molecular-dynamics",
+    "monte-carlo",
     "n-body",
     "verlet",
     "symplectic-integrator",
     "lennard-jones",
     "ewald-summation",
     "molten-salts",
+    "vapor-liquid-equilibrium",
     "celestial-mechanics",
     "computational-physics",
 ]

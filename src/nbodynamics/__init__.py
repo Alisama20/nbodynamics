@@ -1,4 +1,4 @@
-"""Molecular dynamics and gravity with symplectic integrators."""
+"""Molecular dynamics, Monte Carlo and gravity with symplectic integrators."""
 
 from nbodynamics.analysis import mean_square_displacement, radial_distribution
 from nbodynamics.bonds import Angles, Bonds, Torsions
@@ -60,4 +60,4 @@ __all__ = [
     "solar_system",
     "state_of",
 ]
-__version__ = "0.4.0"
+__version__ = "0.5.0"

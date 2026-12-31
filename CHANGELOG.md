@@ -2,6 +2,22 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-31
+
+### Added
+
+- `boiling`: the pressure at which a liquid boils, the densities of the liquid and the vapour, and the heat of vaporization, with their errors (#19). It is hybrid Monte Carlo with molecules that enter and leave. It is for rigid molecules without charges.
+- `MOLECULES` has methane, ethane and ethylene, with the potential TraPPE (#19).
+- `Simulation(pressure=...)`: the box changes its volume to keep a pressure, with the heat bath (#18). It counts the molecules, that keep their shape.
+- `Trajectory.volume`, `Trajectory.density` and `Trajectory.boxes`, with the box of each frame, and `GRAM`, one g/cm³ (#18). `radial_distribution` also takes one box per frame.
+- `LennardJones` and `TosiFumi` have `tail=True`: the energy and the pressure of the box count the pairs beyond the cutoff (#18). `liquid` uses it.
+- Benchmarks: where Lennard-Jones, methane, ethane and ethylene boil, and the density of water, solar salt and molten NaCl at 1 bar.
+
+### Changed
+
+- The temperature and the pressure of a trajectory come from the velocities in the middle of the steps (#14). Before, the bonds of water with springs looked 30 K colder than the bath with a step of 1 fs.
+- The energy and the pressure of a box made with `liquid` have the tail inside. If you added `LennardJones.tail` by hand, do not do it any more.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

@@ -145,7 +145,9 @@ _OXYGENS = 1.2676 * np.stack([np.cos(_TURNS), np.sin(_TURNS), 0 * _TURNS], axis=
 #: Molecules that :func:`liquid` knows. The waters are SPC/E (Berendsen et al., 1987), TIP3P
 #: (Jorgensen et al., 1983) and SPC/Fw, whose bonds move (Wu et al., 2006). The ions of solar
 #: salt, ``"nitrate"``, ``"sodium"`` and ``"potassium"``, are the ones of Anagnostopoulos et al.
-#: (2019). They are for molten salts, and not for solutions in water.
+#: (2019). They are for molten salts, and not for solutions in water. ``"methane"``, ``"ethane"``
+#: and ``"ethylene"`` are the ones of TraPPE (Martin and Siepmann, 1998; Wick et al., 2000), where
+#: a carbon and its hydrogens are one atom.
 MOLECULES: Mapping[str, Molecule] = {
     "SPC/E": _water(1.0, 109.47, 0.4238, 0.650 * _KJ, 3.166, rigid=_SIDES),
     "TIP3P": _water(0.9572, 104.52, 0.417, 0.1521 * _KCAL, 3.1507, rigid=_SIDES),

@@ -15,8 +15,9 @@ m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
 
 - **Forces:** gravity, Lennard-Jones, electric charges, springs, angles, torsions, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
 - **Symplectic integrators** of order 2, 4, 6 and 8. The error of the energy stays bounded in long simulations.
-- **Molecular dynamics:** periodic boxes, crystals, a heat bath, temperature, pressure, radial distribution, diffusion and conductivity.
+- **Molecular dynamics:** periodic boxes, crystals, a heat bath, constant volume or constant pressure, radial distribution, diffusion and conductivity.
 - **Molecules:** boxes of water or solar salt in one line, or of your own molecules, rigid or with bonds that move.
+- **Boiling:** the vapour pressure, the densities of the liquid and the vapour, and the heat of vaporization, with Monte Carlo. Methane, ethane and ethylene are ready to use.
 - **Molten salts:** 16 alkali halides, ready to use, with the potential of Tosi and Fumi.
 - **Gravity of many bodies:** 30,000 bodies take 0.6 s and not 9 s, with the error that you ask for.
 - **Orbits:** the Solar System from the ephemeris of the Jet Propulsion Laboratory, orbital elements, the advance of the perihelion in general relativity, and bodies that collide and join.
@@ -100,6 +101,31 @@ run = box.run(step=2 * FEMTOSECOND, steps=1000, every=10)
 ```
 
 `{"nitrate": 100, "sodium": 64, "potassium": 36}` is solar salt, the liquid that stores the heat of solar plants. A `Molecule` with your own atoms, charges and springs also works. `rigid` has the distances that do not change.
+
+With a pressure, the box finds its own density:
+
+```python
+from nbodynamics import BAR, GRAM
+
+box.pressure = 1 * BAR
+run = box.run(step=2 * FEMTOSECOND, steps=10_000, every=50)
+
+run.density[50:].mean() / GRAM  # 1.00, in g/cm³
+```
+
+`boiling` says when a liquid boils. Methane at its boiling point takes one minute:
+
+```python
+from nbodynamics import boiling
+
+methane = boiling("methane", 111.7 * BOLTZMANN, seed=1)
+
+methane.pressure / BAR  # 1.0
+methane.liquid, methane.vapour  # 0.42 and 0.0018, in g/cm³
+methane.error.liquid  # 0.001
+```
+
+It also takes a `Molecule` of your own, if it is rigid and has no charges.
 
 For many bodies, give `Gravity` a tolerance too. The ones that are far away then act in groups, and the error of the forces is the one that you ask for:
 
@@ -206,7 +232,6 @@ In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 
 ## Choosing the step
 
 - With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs. For molecules, 2 fs with fixed distances and 1 fs or less with springs.
-- With springs, `temperature` is a bit low: it says 290 K in water at 298 K with a step of 1 fs. The bath is right. [Why](docs/method.md#molecules).
 - For orbits without close encounters, order 8 is the fastest if the error has to be below 1e-5.
 - If the energy of a simulation without a heat bath drifts, the step is too long.
 
@@ -214,7 +239,8 @@ In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
 - It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 2 ms, one of 216 molecules of water 16 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
-- The pressure cannot be fixed yet, only the volume.
+- At constant pressure the box changes its size, not its shape. That is right for a liquid.
+- `boiling` is for rigid molecules without charges, so not for water yet, and below some 0.95 times the critical temperature.
 - Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water, and they move too slowly.
 - The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.
