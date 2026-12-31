@@ -279,7 +279,7 @@ class Boxes:
         self._rows = np.arange(boxes)
         self._centres = np.full((3, boxes, most + 2), np.nan)  # in units of the box
         self._arms = np.zeros((len(epsilon), 3, boxes, most + 2))  # from the centre to each atom
-        for box, many in enumerate(self.count):
+        for box, many in enumerate(self.count.tolist()):
             self._centres[:, box, :many] = self._random.random((3, many))
             self._arms[:, :, box, :many] = self._turned(many)
         # What the molecules weigh does not change where they are, so all have a mass of one, and
