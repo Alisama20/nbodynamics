@@ -261,7 +261,7 @@ At low temperature, $`\ell_n`$ goes up, then down, and then up again. The first 
 
 and at the vapour pressure the liquid has the same total likelihood as the vapour. The density of the liquid comes from its forces: it is the one with that pressure. The heat comes from the energies of both.
 
-**Errors.** The boxes make 8 groups that do not know of each other, so the errors come from leaving out each group in turn. Each box has the numbers of its neighbours too, and not more. With wider ranges, the runs of a cold liquid differed 1.3 times more than their errors, because all the boxes share the $`\ell_n`$ that they find on the way. Now 28 runs of Lennard-Jones at 0.75 differ 0.9 times their errors, and 28 runs of ethane at 160 K, 1.1 times.
+**Errors.** The boxes make 8 groups, and the errors come from leaving out each group in turn. The groups share only the $`\ell_n`$ that they find on the way, and each box has the numbers of its neighbours too, and not more. With wider ranges, the runs of a cold liquid differed 1.3 times more than their errors, because of what they share. Now 28 runs of Lennard-Jones at 0.75 differ 0.9 times their errors, and 28 runs of ethane at 160 K, 1.1 times.
 
 **The first density.** The full box has to be a bit denser than the liquid. At the critical point, the second virial coefficient is some $`-6`$ times the volume of a molecule [32], and the densities of simple liquids follow the same law [33]. That is good to 10 %, and then the first boxes correct it.
 
