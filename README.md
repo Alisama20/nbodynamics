@@ -122,7 +122,7 @@ methane = boiling("methane", 111.7 * BOLTZMANN, seed=1)
 
 methane.pressure / BAR  # 1.1
 methane.liquid, methane.vapour  # 0.42 and 0.0020, in g/cm³
-methane.error.liquid  # 0.0005
+methane.error.liquid  # 0.001
 ```
 
 It also takes a `Molecule` of your own, if it is rigid and has no charges.
