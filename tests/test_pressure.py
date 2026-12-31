@@ -65,7 +65,7 @@ def test_length_of_a_line_of_atoms(monkeypatch):
     line.run(0.01, 2000, 2000)
     run = line.run(0.01, 40_000, 5)
     assert run.volume.mean() == pytest.approx(exact, abs=4 * error(run.volume))
-    assert error(run.volume) < 0.01 * exact
+    assert error(run.volume) < 0.02 * exact  # 28 seeds differ by 1.2 %
     assert run.pressure.mean() == pytest.approx(pressure, abs=4 * error(run.pressure))
 
 

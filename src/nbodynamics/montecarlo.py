@@ -165,7 +165,8 @@ def _guess(molecule: Molecule, temperature: float, random: np.random.Generator) 
     """
     masses, sizes = np.asarray(molecule.masses), np.asarray(molecule.sigma)
     depth, many = np.asarray(molecule.epsilon), 20000
-    places = np.asarray(molecule.positions) - masses @ molecule.positions / masses.sum()
+    places = np.asarray(molecule.positions, dtype=np.float64)
+    places = places - masses @ places / masses.sum()
     extent, size = float(np.abs(places).max()), float(sizes.max())
     where = random.uniform(-extent - size, extent + size, (many, 1, 3))
     inside = np.any(np.linalg.norm(where - places, axis=2) < sizes / 2, axis=1)
@@ -367,8 +368,8 @@ class Boxes:
 
     def _turned(self, many: int) -> Array:
         """Atoms of some molecules with random turns, from their centres."""
-        if len(self._shape) == 1:
-            return np.zeros((1, 3, many))
+        if len(self._shape) == 1 or many == 0:
+            return np.zeros((len(self._shape), 3, many))
         turns = Rotation.from_quat(self._random.standard_normal((many, 4))).as_matrix()
         return np.asarray(np.einsum("mij,aj->aim", turns, self._shape))
 
