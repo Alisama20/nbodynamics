@@ -122,12 +122,17 @@ def boiling(
     random = np.random.default_rng(seed)
     unit = float(np.sum(molecule.masses)) / GRAM
     number = _guess(molecule, temperature, random) if density is None else density / unit
-    for _ in range(5):
+
+    def prepare() -> Boxes:
         side = float(np.cbrt(molecules / number))
         boxes = Boxes(molecule, temperature, side, molecules, _BOXES, cutoff, random)
         boxes.relax()
         for _ in range(10):
             boxes.settle(3)
+        return boxes
+
+    for _ in range(5):
+        boxes = prepare()
         if density is not None:
             break
         try:
@@ -142,14 +147,22 @@ def boiling(
         if abs(number / better - 1) < 0.05:
             break
         number = better
-    boxes.widen()
-    counts = boxes.run(sweeps // _BLOCKS)
-    for _ in range(_BLOCKS - 1):
-        boxes.fit(counts.total())
-        counts = counts.add(boxes.run(sweeps // _BLOCKS))
-    found = boxes.boiling(counts.total())
-    # The groups of boxes are independent, so the errors come from leaving out each one.
-    parts = np.array([boxes.boiling(counts.total(without=k)) for k in range(_PARTS)])
+    for more in (True, True, False):
+        boxes.widen()
+        counts = boxes.run(sweeps // _BLOCKS)
+        for _ in range(_BLOCKS - 1):
+            boxes.fit(counts.total())
+            counts = counts.add(boxes.run(sweeps // _BLOCKS))
+        try:
+            found = boxes.boiling(counts.total())
+            # The errors come from leaving out each group of boxes.
+            parts = np.array([boxes.boiling(counts.total(without=k)) for k in range(_PARTS)])
+            break
+        except ValueError as problem:
+            if density is not None or not more or "fit" not in str(problem):
+                raise
+            number *= 1.1  # the short runs did not see that the box is too light
+            boxes = prepare()
     error = np.sqrt((_PARTS - 1) * parts.var(axis=0))
     units = np.array([1.0, unit, unit, 1.0])
     pressure, vapour, liquid, heat = (found[:4] * units).tolist()

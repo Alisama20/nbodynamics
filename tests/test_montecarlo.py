@@ -179,11 +179,31 @@ def test_boiling_of_lennard_jones(guess, monkeypatch):
     monkeypatch.setattr(montecarlo, "_guess", lambda *of: guess * first(*of))
     found = boiling(ATOM, 1.0, molecules=100, sweeps=20, seed=1)
     exact = (2.49576e-2, 2.95686e-2 / GRAM, 0.701018 / GRAM, 5.42359)
+    # Each limit is four times the spread of 56 seeds, or more.
     for name, value, spread in zip(
-        ("pressure", "vapour", "liquid", "heat"), exact, (0.06, 0.08, 0.03, 0.03), strict=True
+        ("pressure", "vapour", "liquid", "heat"), exact, (0.08, 0.1, 0.06, 0.07), strict=True
     ):
         assert getattr(found, name) == pytest.approx(value, rel=spread), name
         assert 0 < getattr(found.error, name) < spread * value, name
+
+
+def test_boiling_again_in_a_denser_box(monkeypatch):
+    # The short runs, of 3 sweeps, like the box. The whole one says that the liquid does not fit.
+    real, refused, densities = Boxes.boiling, [], []
+
+    def boil(boxes, counts):
+        density = boxes.most / boxes.side**3
+        if counts.seen[0].sum() > 3 * 64 and not refused:
+            refused.append(density)
+            raise ValueError("the liquid does not fit")
+        densities.append(density)
+        return real(boxes, counts)
+
+    monkeypatch.setattr(montecarlo, "_guess", lambda *of: 0.8)
+    monkeypatch.setattr(Boxes, "boiling", boil)
+    found = boiling(ATOM, 1.0, molecules=60, sweeps=10, seed=1)
+    assert densities[-1] == pytest.approx(1.1 * refused[0], rel=0.03)
+    assert found.liquid * GRAM == pytest.approx(0.7, abs=0.08)
 
 
 @pytest.mark.parametrize("seed", [1, 3, 22])
@@ -217,7 +237,7 @@ def test_first_density(name, kelvin, measured):
     molecule, random = MOLECULES[name], np.random.default_rng(1)
     unit = sum(molecule.masses) / GRAM
     density = unit * montecarlo._guess(molecule, kelvin * BOLTZMANN, random)
-    assert density == pytest.approx(1.08 * measured, rel=0.12)
+    assert density == pytest.approx(1.08 * measured, rel=0.25)
 
 
 @pytest.mark.parametrize(

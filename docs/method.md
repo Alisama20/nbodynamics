@@ -263,7 +263,7 @@ and at the vapour pressure the liquid has the same total likelihood as the vapou
 
 **Errors.** The boxes make 8 groups, and the errors come from leaving out each group in turn. The groups share only the $`\ell_n`$ that they find on the way, and each box has the numbers of its neighbours too, and not more. With wider ranges, the runs of a cold liquid differed 1.3 times more than their errors, because of what they share. Now 28 runs of Lennard-Jones at 0.75 differ 0.9 times their errors, and 28 runs of ethane at 160 K, 1.1 times.
 
-**The first density.** The full box has to be a bit denser than the liquid. At the critical point, the second virial coefficient is some $`-6`$ times the volume of a molecule [32], and the densities of simple liquids follow the same law [33]. That is good to 10 %, and then the first boxes correct it.
+**The first density.** The full box has to be denser than the liquid, by some 8 %. At the critical point, the second virial coefficient is some $`-6`$ times the volume of a molecule [32], and the densities of simple liquids follow the same law [33]. For methane, ethane and ethylene, with 200 seeds each, that is within 20 % of the density of the full box, and then the first boxes correct it. If the whole run still finds that the liquid does not fit, it starts again with a box 10 % denser.
 
 **Against the same potential.** The NIST has these values for Lennard-Jones and for ethane, from its own program [36]. In units of $`\varepsilon`$ and $`\sigma`$, with three runs per temperature:
 
