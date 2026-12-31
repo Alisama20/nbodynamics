@@ -2,9 +2,8 @@
 
 1. The energy, the diffusion and the dielectric constant.
 2. The density of oxygen atoms around another one.
-3. SPC/Fw once more, but with the temperature that the velocities show at 298 K. With a step of
-   1 fs the bonds show 268 K, so the water has to be at 307 K. This is what a thermostat does if
-   it uses these velocities.
+3. SPC/Fw once more, but hotter. With a step of 1 fs, the velocities at the end of the steps show
+   268 K in the bonds of a water at 298 K. A thermostat that uses them takes the water to 307 K.
 
 It takes some 3 hours on 14 cores.
 """
@@ -73,9 +72,8 @@ def simulate(case):
         centres.append(run.positions[1:, oxygen])
         dipoles.append(np.einsum("a,fak->fk", water.charges, run.positions[1:]))
         energy.append(run.potential[1:].mean())
-        heat.append(run.temperature.mean())
+        heat.append(2 * run.kinetic.mean() / (3 * len(water.masses) - len(water.rigid) - 3))
         near.append(radial_distribution(run.positions[1::2, oxygen], water.box, 180, 9.0)[1])
-    tail = len(water.masses) * water.forces[0].tail(len(water.masses) / np.prod(water.box))[0]
     moved = mean_square_displacement(np.concatenate(centres))
     time = np.arange(len(moved)) * 0.1  # ps
     fit = (time > 2) & (time < 20)
@@ -84,7 +82,7 @@ def simulate(case):
     drag = 6 * np.pi * VISCOSITY[model] * water.box[0] * 1e-10
     diffusion += 1e9 * 2.837297 * 1.380649e-23 * temperature / drag
     return {
-        "energy": (np.mean(energy) + tail) / MOLECULES * KJ,
+        "energy": np.mean(energy) / MOLECULES * KJ,
         "temperature": np.mean(heat) / BOLTZMANN,
         "diffusion": diffusion,
         "dipole": np.concatenate(dipoles).tolist(),

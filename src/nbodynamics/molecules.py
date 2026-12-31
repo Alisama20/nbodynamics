@@ -16,7 +16,7 @@ from nbodynamics.charges import Coulomb
 from nbodynamics.crystals import crystal
 from nbodynamics.forces import Array, Force, Indices, LennardJones
 from nbodynamics.simulation import Simulation
-from nbodynamics.units import COULOMB
+from nbodynamics.units import BOLTZMANN, COULOMB
 
 __all__ = ["MOLECULES", "Liquid", "Molecule", "liquid"]
 
@@ -124,6 +124,21 @@ def _ion(name: str, mass: float, epsilon: float, sigma: float) -> Molecule:
     return Molecule([name], np.zeros((1, 3)), [mass], [1.0], [epsilon], [sigma])
 
 
+def _groups(mass: float, epsilon: float, sigma: float, length: float = 0.0) -> Molecule:
+    """One group of atoms, or two of them at a distance. The energy is in kelvins."""
+    ends = [0.0] if length == 0 else [-length / 2, length / 2]
+    count = len(ends)
+    return Molecule(
+        ["C"] * count,
+        [[end, 0.0, 0.0] for end in ends],
+        [mass] * count,
+        [0.0] * count,
+        [epsilon * BOLTZMANN] * count,
+        [sigma] * count,
+        rigid=[(0, 1)] if count == 2 else (),
+    )
+
+
 _SIDES = [(0, 1), (0, 2), (1, 2)]
 _TURNS = np.deg2rad([0, 120, 240])
 _OXYGENS = 1.2676 * np.stack([np.cos(_TURNS), np.sin(_TURNS), 0 * _TURNS], axis=1)
@@ -155,6 +170,9 @@ MOLECULES: Mapping[str, Molecule] = {
         angles=[(i, 0, j, 210 * _KCAL, 2 * np.pi / 3) for i, j in ((1, 2), (1, 3), (2, 3))],
         torsions=[(0, 1, 2, 3, (120 * _KCAL, -120 * _KCAL))],
     ),
+    "methane": _groups(16.043, 148.0, 3.73),
+    "ethane": _groups(15.035, 98.0, 3.75, 1.54),
+    "ethylene": _groups(14.027, 85.0, 3.675, 1.33),
     "sodium": _ion("Na", 22.98976928, 0.0066373, 2.407),
     "potassium": _ion("K", 39.0983, 0.004336, 3.188),
 }

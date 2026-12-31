@@ -7,6 +7,7 @@ from nbodynamics.crystals import Crystal, crystal
 from nbodynamics.forces import External, LennardJones, Pair
 from nbodynamics.gravity import Gravity
 from nbodynamics.molecules import MOLECULES, Liquid, Molecule, liquid
+from nbodynamics.montecarlo import Boiling, boiling
 from nbodynamics.orbits import (
     GRAVITY,
     LIGHT,
@@ -32,6 +33,7 @@ __all__ = [
     "PLANETS",
     "SALTS",
     "Angles",
+    "Boiling",
     "Bonds",
     "Coulomb",
     "Crystal",
@@ -48,6 +50,7 @@ __all__ = [
     "Torsions",
     "TosiFumi",
     "Trajectory",
+    "boiling",
     "crystal",
     "liquid",
     "mean_square_displacement",

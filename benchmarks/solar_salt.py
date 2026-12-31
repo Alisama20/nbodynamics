@@ -80,10 +80,8 @@ def melt(salt, temperature, density, seed):
 
 def pressure(case):
     """Mean pressure (bar) with a heat bath, in 20 ps."""
-    fluid, salt = melt(*case)
-    run = fluid.run(STEP, 20000, 10)
-    beyond = salt.forces[0].tail(len(salt.masses) / np.prod(salt.box))[1]
-    return (run.pressure.mean() + beyond) / BAR
+    run = melt(*case)[0].run(STEP, 20000, 10)
+    return run.pressure.mean() / BAR
 
 
 def motion(case):
