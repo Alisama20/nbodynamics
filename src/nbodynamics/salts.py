@@ -67,6 +67,9 @@ class TosiFumi(Shifted):
     smooth
         If true, the force is zero at the cutoff. If false, it jumps there, and :meth:`tail`
         gives the effect of the rest.
+    tail
+        If true, the energy and the pressure in a periodic box have that effect. It needs
+        ``smooth=False``.
 
     Attributes
     ----------
@@ -92,7 +95,12 @@ class TosiFumi(Shifted):
     """
 
     def __init__(
-        self, salt: str, charges: ArrayLike, cutoff: float = 10.0, smooth: bool = True
+        self,
+        salt: str,
+        charges: ArrayLike,
+        cutoff: float = 10.0,
+        smooth: bool = True,
+        tail: bool = False,
     ) -> None:
         if salt not in _SALTS:
             raise ValueError(f"the salt must be one of {', '.join(SALTS)}, got {salt!r}")
@@ -109,7 +117,7 @@ class TosiFumi(Shifted):
         self._sixth = np.array(dispersion)[table] * 1e-79 * 1e60 * _JOULE
         self._eighth = np.array(quadrupole)[table] * 1e-99 * 1e80 * _JOULE
         self.masses = mass[kinds]
-        super().__init__(kinds, 2, cutoff, smooth)
+        super().__init__(kinds, 2, cutoff, smooth, tail=tail)
 
     def bare(self, squares: Array, pair: Indices | int) -> tuple[Array, Array]:
         """Energy, and force over distance, before the potential is moved."""

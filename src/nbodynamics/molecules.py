@@ -16,13 +16,12 @@ from nbodynamics.charges import Coulomb
 from nbodynamics.crystals import crystal
 from nbodynamics.forces import Array, Force, Indices, LennardJones
 from nbodynamics.simulation import Simulation
-from nbodynamics.units import COULOMB
+from nbodynamics.units import BOLTZMANN, COULOMB, GRAM
 
 __all__ = ["MOLECULES", "Liquid", "Molecule", "liquid"]
 
 _KJ = 1 / 96.48533212  # one kJ/mol in eV
 _KCAL = 4.184 * _KJ
-_GRAM = 0.602214076  # one g/cm^3 in atomic masses per Å^3
 
 
 @dataclass(frozen=True, eq=False)
@@ -124,6 +123,21 @@ def _ion(name: str, mass: float, epsilon: float, sigma: float) -> Molecule:
     return Molecule([name], np.zeros((1, 3)), [mass], [1.0], [epsilon], [sigma])
 
 
+def _groups(mass: float, epsilon: float, sigma: float, length: float = 0.0) -> Molecule:
+    """One group of atoms, or two of them at a distance. The energy is in kelvins."""
+    ends = [0.0] if length == 0 else [-length / 2, length / 2]
+    count = len(ends)
+    return Molecule(
+        ["C"] * count,
+        [[end, 0.0, 0.0] for end in ends],
+        [mass] * count,
+        [0.0] * count,
+        [epsilon * BOLTZMANN] * count,
+        [sigma] * count,
+        rigid=[(0, 1)] if count == 2 else (),
+    )
+
+
 _SIDES = [(0, 1), (0, 2), (1, 2)]
 _TURNS = np.deg2rad([0, 120, 240])
 _OXYGENS = 1.2676 * np.stack([np.cos(_TURNS), np.sin(_TURNS), 0 * _TURNS], axis=1)
@@ -131,7 +145,9 @@ _OXYGENS = 1.2676 * np.stack([np.cos(_TURNS), np.sin(_TURNS), 0 * _TURNS], axis=
 #: Molecules that :func:`liquid` knows. The waters are SPC/E (Berendsen et al., 1987), TIP3P
 #: (Jorgensen et al., 1983) and SPC/Fw, whose bonds move (Wu et al., 2006). The ions of solar
 #: salt, ``"nitrate"``, ``"sodium"`` and ``"potassium"``, are the ones of Anagnostopoulos et al.
-#: (2019). They are for molten salts, and not for solutions in water.
+#: (2019). They are for molten salts, and not for solutions in water. ``"methane"``, ``"ethane"``
+#: and ``"ethylene"`` are the ones of TraPPE (Martin and Siepmann, 1998; Wick et al., 2000), where
+#: a carbon and its hydrogens are one atom.
 MOLECULES: Mapping[str, Molecule] = {
     "SPC/E": _water(1.0, 109.47, 0.4238, 0.650 * _KJ, 3.166, rigid=_SIDES),
     "TIP3P": _water(0.9572, 104.52, 0.417, 0.1521 * _KCAL, 3.1507, rigid=_SIDES),
@@ -155,6 +171,9 @@ MOLECULES: Mapping[str, Molecule] = {
         angles=[(i, 0, j, 210 * _KCAL, 2 * np.pi / 3) for i, j in ((1, 2), (1, 3), (2, 3))],
         torsions=[(0, 1, 2, 3, (120 * _KCAL, -120 * _KCAL))],
     ),
+    "methane": _groups(16.043, 148.0, 3.73),
+    "ethane": _groups(15.035, 98.0, 3.75, 1.54),
+    "ethylene": _groups(14.027, 85.0, 3.675, 1.33),
     "sodium": _ion("Na", 22.98976928, 0.0066373, 2.407),
     "potassium": _ion("K", 39.0983, 0.004336, 3.188),
 }
@@ -217,7 +236,7 @@ def liquid(
         raise ValueError("a liquid needs some molecules and a positive density")
     random = np.random.default_rng(seed)
     masses = np.concatenate([kind.masses for kind in kinds])
-    side = float(np.cbrt(masses.sum() / (density * _GRAM)))
+    side = float(np.cbrt(masses.sum() / (density * GRAM)))
     places = random.permutation(_places(len(kinds)))[: len(kinds)] * side
     turns = Rotation.from_quat(random.standard_normal((len(kinds), 4)))
     sizes = [len(kind.atoms) for kind in kinds]
@@ -254,6 +273,7 @@ def liquid(
             cutoff=reach,
             smooth=False,
             exclude=exclude,
+            tail=True,
         )
     ]
     if np.any(charges):

@@ -42,6 +42,7 @@ class Rigid:
         sizes = np.unique(molecule, return_counts=True)[1]
         size = np.repeat(sizes, sizes)
         rows = rows[np.argsort(size, kind="stable")]
+        self.pairs = rows
         self._first, self._second = rows.T
         self._count, self._inverse = count, 1 / masses
         # Pairs of each block of molecules, and how much the force of one pair moves another.
@@ -58,8 +59,11 @@ class Rigid:
             self._blocks.append((block, couple))
             start = block.stop
         # The two particles can be on both sides of the box, but they always move together.
-        apart = positions[self._first] - positions[self._second]
-        self._shift = 0.0 if box is None else box * np.rint(apart / box)
+        self._images = np.zeros((len(rows), positions.shape[1]))
+        if box is not None:
+            apart = positions[self._first] - positions[self._second]
+            self._images = np.rint(apart / box)
+        self.fit(box)
         separation = self._separation(positions)
         self.squares = np.einsum("pk,pk->p", separation, separation)
         if not np.all(self.squares > 0):
@@ -73,6 +77,10 @@ class Rigid:
 
     def __len__(self) -> int:
         return len(self._first)
+
+    def fit(self, box: Array | None) -> None:
+        """Take the lengths of a box that has changed."""
+        self._shift = 0.0 if box is None else box * self._images
 
     def _separation(self, positions: Array) -> Array:
         return np.asarray(positions[self._first] - positions[self._second] - self._shift)
@@ -118,11 +126,21 @@ class Rigid:
         speed = np.einsum("pk,pk->p", apart, closing)
         self._add(velocities, self._solve(apart, apart, -speed), apart)
 
-    def virial(self, positions: Array, velocities: Array, forces: Array) -> float:
-        """Virial of the forces that keep the distances."""
+    def hold(self, positions: Array, velocities: Array, pulls: Array, step: float) -> float:
+        """Add to the accelerations the ones that keep the distances, and return their virial.
+
+        The square of each velocity is the mean of the ones in the middle of the step before and
+        of the next one. With it, a molecule that only turns makes no pressure.
+        """
         apart = self._separation(positions)
         turning = velocities[self._first] - velocities[self._second]
-        pull = self._inverse[:, None] * forces
-        change = np.einsum("pk,pk->p", apart, pull[self._first] - pull[self._second])
+        change = np.einsum("pk,pk->p", apart, pulls[self._first] - pulls[self._second])
         change += np.einsum("pk,pk->p", turning, turning)
-        return float(self._solve(apart, apart, -change) @ self.squares)
+        free, push, relative = pulls.copy(), change, np.zeros_like(apart)
+        for _ in range(5):
+            middle = step**2 / 4 * np.einsum("pk,pk->p", relative, relative)
+            push = self._solve(apart, apart, -change - middle)
+            pulls[:] = free
+            self._add(pulls, push, apart)
+            relative = pulls[self._first] - pulls[self._second]
+        return float(push @ self.squares)

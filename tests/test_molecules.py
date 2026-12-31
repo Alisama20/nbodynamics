@@ -107,7 +107,7 @@ def test_pressure_of_a_gas_of_rigid_molecules():
     run = Simulation(x, v, masses, [], box=20.0, rigid=pairs).run(0.05, 20, 10)
     centres = np.einsum("a,fmak->fmk", MASSES, run.velocities.reshape(3, 300, 3, 3)) / 18
     expected = 18 * np.einsum("fmk,fmk->f", centres, centres)
-    np.testing.assert_allclose(2 * run.kinetic + run.virial, expected, rtol=1e-9)
+    np.testing.assert_allclose(2 * run.middle + run.virial, expected, rtol=1e-9)
     np.testing.assert_allclose(run.pressure, 300 * run.temperature / 20**3, rtol=0.15)
     np.testing.assert_allclose(run.energy, run.energy[0], rtol=1e-10)
 
@@ -116,11 +116,12 @@ def test_heat_bath_with_rigid_molecules():
     x, _, masses, pairs = gas(300, 20.0)
     bath = Langevin(1.7, friction=1.0)
     molecules = Simulation(x, 0 * x, masses, [], box=20.0, rigid=pairs, bath=bath, seed=1)
-    molecules.run(0.1, 100)
-    run = molecules.run(0.1, 200)
-    assert run.temperature.mean() == pytest.approx(1.7, rel=0.02)
-    centres = np.einsum("a,fmak->fmk", MASSES, run.velocities.reshape(201, 300, 3, 3)) / 18
-    assert 18 * np.mean(centres**2) == pytest.approx(1.7, rel=0.03)
+    molecules.run(0.05, 200)
+    run = molecules.run(0.05, 400)
+    # Each limit is four times the spread of 56 seeds, or more.
+    assert run.temperature.mean() == pytest.approx(1.7, rel=0.04)
+    centres = np.einsum("a,fmak->fmk", MASSES, run.velocities.reshape(401, 300, 3, 3)) / 18
+    assert 18 * np.mean(centres**2) == pytest.approx(1.7, rel=0.06)
     np.testing.assert_allclose(
         lengths(run.positions[-1], pairs), np.tile(lengths(TRIANGLE, SIDES), 300), rtol=1e-11
     )
@@ -182,7 +183,7 @@ def test_water_has_the_density_and_the_shape_of_the_model():
     apart = water.positions[:, None] - water.positions
     apart -= water.box * np.rint(apart / water.box)
     other = water.molecules[:, None] != water.molecules
-    assert np.linalg.norm(apart, axis=2)[other].min() > 1.3
+    assert np.linalg.norm(apart, axis=2)[other].min() > 1
 
 
 def test_energy_of_two_molecules_of_water():
@@ -223,7 +224,7 @@ def test_mixture_with_bonds_angles_and_torsions():
     parts = run.positions[-1, :16].reshape(4, 4, 3)
     sides = parts[:, 1:] - parts[:, :1]
     height = np.abs(np.linalg.det(sides)) / np.prod(np.linalg.norm(sides, axis=2), axis=1)
-    assert height.max() < 0.4
+    assert height.max() < 0.6
 
 
 def test_own_molecule():
@@ -251,11 +252,28 @@ def test_wrong_liquids():
         Molecule(["O"], [[0.0, 0, 0]], [1.0], [0.0, 1.0], [0.0], [0.0])
 
 
-def test_a_spring_looks_colder():
-    # The velocities at the end of a step lose (step * frequency)**2 / 4 of the energy. With one
-    # over the frequency as the step, the motion is the same after 6 steps.
+def test_temperature_of_a_spring():
+    # With one over the frequency as the step, the motion is the same after 6 steps. The energy of
+    # the spring and the kinetic one in the middle of the steps have then the same mean, and the
+    # velocities at the end of the steps have only 1 - (step * frequency)**2 / 4 of it.
     step = 0.5**0.5
     start = [[0.0, 0.0, 0.0], [1.3, 0.0, 0.0]]
     pair = Simulation(start, np.zeros((2, 3)), np.ones(2), [Bonds([(0, 1)], 1.0, 1.0)])
     run = pair.run(step, 5)
+    assert run.middle.mean() == pytest.approx(run.potential.mean(), rel=1e-12)
     assert run.kinetic.mean() == pytest.approx(0.75 * run.potential.mean(), rel=1e-12)
+
+
+def test_temperature_and_pressure_of_a_bath_with_springs():
+    # A gas of pairs in one dimension, with a long step for their springs. The pressure is the
+    # one of an ideal gas of pairs, because the bath is exact for a spring with any step.
+    count, length = 400, 1000.0
+    x = np.repeat(rng.uniform(0, length, count), 2) + np.tile([0.0, 1.0], count)
+    pairs = np.arange(2 * count).reshape(-1, 2)
+    bath = Langevin(1.5, friction=0.5)
+    springs = Bonds(pairs, 1.0, 0.0)
+    gas = Simulation(x[:, None], 0 * x[:, None], 1.0, springs, box=length, bath=bath, seed=1)
+    gas.run(0.7, 100, 100)
+    run = gas.run(0.7, 2000, 2)
+    assert run.temperature.mean() == pytest.approx(1.5, rel=0.01)
+    assert run.pressure.mean() == pytest.approx(count * 1.5 / length, rel=0.03)

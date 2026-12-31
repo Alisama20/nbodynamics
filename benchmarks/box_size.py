@@ -14,6 +14,7 @@ from nbodynamics import (
     BOLTZMANN,
     COULOMB,
     FEMTOSECOND,
+    GRAM,
     Coulomb,
     Langevin,
     Simulation,
@@ -21,7 +22,6 @@ from nbodynamics import (
     crystal,
 )
 
-GRAM = 6.02214076e23 * 1e-24  # g / cm^3, in atomic masses over angstrom^3
 # Cubes along each side, cutoff (angstroms), step (fs), time (ps) and seeds.
 CASES = [
     (5, 14, 4, 25, range(300, 308)),

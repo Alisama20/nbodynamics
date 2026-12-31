@@ -15,8 +15,9 @@ m_i\,\ddot{\mathbf r}_i = -\nabla_i V(\mathbf r_1, \dots, \mathbf r_N)
 
 - **Forces:** gravity, Lennard-Jones, electric charges, springs, angles, torsions, any function of the distance, and forces from outside. They can be added, and each kind of atom can have its own.
 - **Symplectic integrators** of order 2, 4, 6 and 8. The error of the energy stays bounded in long simulations.
-- **Molecular dynamics:** periodic boxes, crystals, a heat bath, temperature, pressure, radial distribution, diffusion and conductivity.
+- **Molecular dynamics:** periodic boxes, crystals, a heat bath, constant volume or constant pressure, radial distribution, diffusion and conductivity.
 - **Molecules:** boxes of water or solar salt in one line, or of your own molecules, rigid or with bonds that move.
+- **Boiling:** the vapour pressure, the densities of the liquid and the vapour, and the heat of vaporization, with Monte Carlo. Methane, ethane and ethylene are ready to use.
 - **Molten salts:** 16 alkali halides, ready to use, with the potential of Tosi and Fumi.
 - **Gravity of many bodies:** 30,000 bodies take 0.6 s and not 9 s, with the error that you ask for.
 - **Orbits:** the Solar System from the ephemeris of the Jet Propulsion Laboratory, orbital elements, the advance of the perihelion in general relativity, and bodies that collide and join.
@@ -63,7 +64,7 @@ liquid = Simulation(x, 0 * x, 1.0, LennardJones(), box=start.box, bath=bath, see
 liquid.run(step=0.005, steps=2000)
 run = liquid.run(step=0.005, steps=4000, every=20)
 
-run.temperature.mean()  # 0.86
+run.temperature.mean()  # 0.85
 run.pressure.mean()  # 1.7
 distance, density = radial_distribution(run.positions, liquid.box)
 ```
@@ -100,6 +101,31 @@ run = box.run(step=2 * FEMTOSECOND, steps=1000, every=10)
 ```
 
 `{"nitrate": 100, "sodium": 64, "potassium": 36}` is solar salt, the liquid that stores the heat of solar plants. A `Molecule` with your own atoms, charges and springs also works. `rigid` has the distances that do not change.
+
+With a pressure, the box finds its own density:
+
+```python
+from nbodynamics import BAR, GRAM
+
+box.pressure = 1 * BAR
+run = box.run(step=2 * FEMTOSECOND, steps=10_000, every=50)
+
+run.density[50:].mean() / GRAM  # 1.0, in g/cm³
+```
+
+`boiling` says when a liquid boils. Methane at its boiling point, where the measured pressure is 1.0 bar, takes one minute:
+
+```python
+from nbodynamics import boiling
+
+methane = boiling("methane", 111.7 * BOLTZMANN, seed=1)
+
+methane.pressure / BAR  # 1.1
+methane.liquid, methane.vapour  # 0.42 and 0.0020, in g/cm³
+methane.error.liquid  # 0.0005
+```
+
+It also takes a `Molecule` of your own, if it is rigid and has no charges.
 
 For many bodies, give `Gravity` a tolerance too. The ones that are far away then act in groups, and the error of the forces is the one that you ask for:
 
@@ -176,20 +202,30 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | Diffusion of water, SPC/E at 298 K (10⁻⁵ cm²/s) | 2.81 ± 0.03 | 2.85 | simulation [7] |
 | Dielectric constant of the same water | 74 ± 4 | 71.5 | simulation [8] |
 | Side of the cube of 16 crystals | 0.4 to 1.7 % shorter | | measured [2] |
-| Density of molten NaCl at 1082 K (g/cm³) | 1.457 ± 0.003 | 1.465 | simulation [3] |
+| Density of water, SPC/E at 298 K and 1 bar (g/cm³) | 0.9994 ± 0.0006 | 0.9985 ± 0.0005 | OpenMM, my run |
+| Density of molten NaCl at 1082 K and 1 bar (g/cm³) | 1.464 ± 0.001 | 1.465 | simulation [3] |
 | First peak of Na-Cl at 1550 K: distance (Å) and height | 2.55 and 3.45 | 2.6 and 3.5 | simulation [4] |
 | Diffusion of Na and Cl at 1550 K (10⁻⁵ cm²/s) | 16.2 ± 0.2 and 14.8 ± 0.2 | 16 and 14 | simulation [4] |
 | Density of molten NaNO₃ at 673 K (g/cm³) | 1.757 ± 0.003 | 1.759 ± 0.003 | OpenMM, my run |
-| Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.005 | 1.739 ± 0.002 | OpenMM, my run |
-| The same | 1.739 ± 0.005 | 1.836 | measured [9] |
+| Density of solar salt at 673 K and 1 bar (g/cm³) | 1.739 ± 0.002 | 1.739 ± 0.002 | OpenMM, my run |
+| The same | 1.739 ± 0.002 | 1.836 | measured [9] |
 | Diffusion of the nitrate and the sodium in the same NaNO₃ (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | OpenMM, my run |
 | Forces in water and in molten nitrates | | different by less than 1 in 10,000 | [OpenMM](benchmarks/another_program.py) |
+| Vapour pressure of ethane at 240 K, with the same potential (bar) | 11.94 ± 0.06 | 12.00 | simulation [10] |
+| Density of that liquid (g/cm³) | 0.464 ± 0.001 | 0.463 | simulation [10] |
+| Critical temperature of methane, ethylene and ethane (K) | 192 ± 1, 283 ± 1 and 304 ± 1 | 190.6, 282.4 and 305.3 | measured [11, 12, 13] |
 
 Density and conductivity of four molten chlorides, against measurements [5]:
 
 <img width="640" alt="Bars with the simulated and the measured density and conductivity of LiCl, NaCl, KCl and RbCl" src="docs/images/chlorides.png">
 
 The black lines are two standard errors. The conductivity of the four salts agrees with the measurements within them. The density is 5 to 9 % too low. That comes from the potential: another group found the same densities with it, within 1 % [6].
+
+Three gases that boil, against measurements [11, 12, 13]:
+
+<img width="840" alt="Densities of the liquid and the vapour of methane, ethylene and ethane at each temperature, and their vapour pressure: the densities are on the measured curves, and the pressure of ethylene and ethane is above them" src="docs/images/boiling.png">
+
+The points are the simulation, and the lines the measured values. On the left, each gas has the density of its vapour and the one of its liquid, which meet at the critical point. The densities agree. The vapour pressure of methane is up to 14 % too high, and the ones of ethylene and ethane from 9 to 72 %. That comes from the potential: with the same one, the NIST has the same pressures of ethane [10].
 
 In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 times lower than the measured one. That is also the potential, because OpenMM gives the same with it. So use it for the structure and not for the conductivity. [More about it](docs/method.md#molecules).
 
@@ -202,11 +238,14 @@ In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 
 7. Z. A. Piskulich and W. H. Thompson, *Examining the role of different molecular interactions on activation energies and activation volumes in liquid water*, [J. Chem. Theory Comput. **17**, 2659 (2021)](https://doi.org/10.1021/acs.jctc.0c01217).
 8. O. Gereben and L. Pusztai, *On the accurate calculation of the dielectric constant from molecular dynamics simulations: the case of SPC/E and SWM4-DP water*, [Chem. Phys. Lett. **507**, 80 (2011)](https://doi.org/10.1016/j.cplett.2011.02.064).
 9. A. B. Zavoico, *Solar power tower design basis document*, [SAND2001-2100 (2001)](https://doi.org/10.2172/786629).
+10. NIST, [*United-atom ethane saturation properties*](https://mmlapps.nist.gov/srs/ETHANE/ethane_sat.htm).
+11. U. Setzmann and W. Wagner, *A new equation of state and tables of thermodynamic properties for methane*, [J. Phys. Chem. Ref. Data **20**, 1061 (1991)](https://doi.org/10.1063/1.555898).
+12. J. Smukala, R. Span and W. Wagner, *New equation of state for ethylene*, [J. Phys. Chem. Ref. Data **29**, 1053 (2000)](https://doi.org/10.1063/1.1329318).
+13. D. Bücker and W. Wagner, *A reference equation of state for the thermodynamic properties of ethane*, [J. Phys. Chem. Ref. Data **35**, 205 (2006)](https://doi.org/10.1063/1.1859286).
 
 ## Choosing the step
 
 - With order 2, use a step below 1/50 of the fastest period. For Lennard-Jones, 0.005 in units of $`\sigma\sqrt{m/\varepsilon}`$ is usual. For a molten salt, 4 fs. For molecules, 2 fs with fixed distances and 1 fs or less with springs.
-- With springs, `temperature` is a bit low: it says 290 K in water at 298 K with a step of 1 fs. The bath is right. [Why](docs/method.md#molecules).
 - For orbits without close encounters, order 8 is the fastest if the error has to be below 1e-5.
 - If the energy of a simulation without a heat bath drifts, the step is too long.
 
@@ -214,7 +253,8 @@ In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 
 
 - The step is fixed. Two bodies that pass very close to each other need a shorter one, or a softened gravity.
 - It is all in NumPy, without a compiler. A step of a liquid with 864 atoms takes 2 ms, one of 216 molecules of water 16 ms, one of a salt with 4000 ions 70 ms, and one of 30,000 stars 0.6 s. Compiled programs are much faster for large systems, such as LAMMPS or OpenMM for molecules, and [pytreegrav](https://github.com/mikegrudic/pytreegrav) for gravity.
-- The pressure cannot be fixed yet, only the volume.
+- At constant pressure the box changes its size, not its shape. That is right for a liquid.
+- `boiling` is for rigid molecules without charges, so not for water yet, and below some 0.95 times the critical temperature.
 - Each molecule needs its own parameters. Water and solar salt have them. The ions of solar salt are for the molten salt, and not for solutions in water, and they move too slowly.
 - The ions of `TosiFumi` do not deform, as real ones do.
 - The relativistic term gives the right turn of an orbit, but not the small change of its period.

@@ -36,7 +36,7 @@ V(r) = U(r) - U(r_c) - (r - r_c)\,U'(r_c), \qquad
 U(r) = 4\varepsilon\left[\left(\frac{\sigma}{r}\right)^{12} - \left(\frac{\sigma}{r}\right)^{6}\right],
 ```
 
-whose value and force are zero at $`r_c`$. With `smooth=False` the last term is not there. `LennardJones.tail` then gives the mean effect of the pairs beyond the cutoff on the energy and the pressure, for a uniform fluid:
+whose value and force are zero at $`r_c`$. With `smooth=False` the last term is not there. With `tail=True` as well, the box has the mean effect of the pairs beyond the cutoff on the energy and the pressure, for a uniform fluid:
 
 ```math
 \frac{\Delta E}{N} = 2\pi\rho\int_{r_c}^\infty U\,r^2dr + \frac{2\pi}{3}\rho\,r_c^3\,U(r_c), \qquad
@@ -153,7 +153,7 @@ A density needs some 500 ions: with 216 it is 1.4 % too high ([`box_size.py`](..
 
 with $`\tilde{\mathbf{r}}`$ the positions without it. The unknowns $`\lambda`$ of each molecule come from Newton's method, until the relative error of the distances is below 1e-12. It takes some 3 iterations, for all the molecules at the same time. At the end of the step, the velocities lose the part that changes the distances. The step is still symplectic and can go back, so the orders 4, 6 and 8 also work. The heat bath acts in the middle of the step, on velocities that keep the distances [14].
 
-Each fixed distance takes out one degree of freedom from the temperature. The forces that keep them are part of the pressure. At each saved frame they come from the condition that the acceleration does not change the distances, and not from the last step. Four atoms in a plane cannot have all their distances fixed, because then the equations do not have one solution. That is why the nitrate ion moves on springs.
+Each fixed distance takes out one degree of freedom from the temperature. The forces that keep them are part of the pressure. At each saved frame they come from the condition that the distance keeps its value, with the velocities in the middle of the step before and of the next one. Then a molecule that only turns makes no pressure. Four atoms in a plane cannot have all their distances fixed, because then the equations do not have one solution. That is why the nitrate ion moves on springs.
 
 **Water at 298 K** and 0.997 g/cm³, with 216 molecules, 14 runs of 200 ps ([`water.py`](../benchmarks/water.py)). SPC/E [15] is rigid, and SPC/Fw [16] has springs:
 
@@ -176,7 +176,7 @@ How much faster is it there? Three answers, against the published 2.72:
 
 So this explains the difference, and what remains is some 2 to 5 % in the other direction.
 
-So with springs, `Trajectory.temperature` is a bit low, and the pressure too. The error is four times smaller with half the step.
+Since version 0.5, `Trajectory.temperature` and `Trajectory.pressure` do not have this error, because they use the velocities in the middle of the steps. `Trajectory.velocities` are still the ones at the end.
 
 **The same forces as another program.** With the same positions, the forces on the atoms of water and of molten nitrates are the ones of [OpenMM](https://openmm.org), with a difference below 1 in 10,000 ([`another_program.py`](../benchmarks/another_program.py)). The CI checks it.
 
@@ -213,9 +213,102 @@ The velocities follow the equation of Langevin, with friction $`\gamma`$ and ran
 
 This order of the parts has very small errors in the averages that depend on the positions [4]. The friction does not change the averages of the equilibrium, but it does change the diffusion. To measure it, turn the bath off once the system is at its temperature. The bath also pushes the whole system, so use the positions from the centre of mass, `Trajectory.relative`.
 
+## Constant pressure
+
+With `pressure`, the volume of the box changes until the liquid has that pressure. Every 25 steps, the program multiplies the volume by a random factor, takes the centre of each molecule to its new place, and keeps the change with the probability [27]
+
+```math
+\min\left[1,\ \left(\frac{V'}{V}\right)^{M+1} \exp\left(-\frac{\Delta E + P\,\Delta V}{k_BT}\right)\right],
+```
+
+with $`M`$ the number of molecules and $`E`$ the potential energy. The molecules keep their shape. The largest factor adapts, so that it keeps between a quarter and three quarters of the changes. This only needs energies, so the volumes have the exact distribution whatever the error of the measured pressure is. The box changes its size and not its shape.
+
+Three liquids at 1 bar, with 14 runs of 40 ps ([`pressure.py`](../benchmarks/pressure.py)):
+
+| | This library | The same potential, other programs | Measured |
+|---|---|---|---|
+| Density of water, SPC/E at 298 K (g/cm³) | 0.9994 ± 0.0006 | 0.9985 ± 0.0005 | 0.9970 [40] |
+| How much it shrinks (10⁻⁶ per bar) | 42 ± 3 | 45 ± 2 | 45.2 [40] |
+| Density of solar salt at 673 K (g/cm³) | 1.739 ± 0.002 | 1.739 ± 0.002 | 1.836 [26] |
+| Density of molten NaCl at 1082 K (g/cm³) | 1.464 ± 0.001 | 1.465 [10] | 1.552 [25] |
+
+The other programs are OpenMM for the first three, in my runs, and the published value for NaCl. In the last two, the densities at constant volume are 1.739 ± 0.005 and 1.457 ± 0.003.
+
+How soft a liquid is comes from how much its volume changes, $`\kappa = \langle\delta V^2\rangle/(\langle V\rangle k_BT)`$.
+
+## Boiling
+
+`boiling` finds the pressure at which a liquid boils, the densities of the liquid and the vapour, and the heat of vaporization. A drop next to its vapour would need a very large box, because the surface between them takes most of it. Without a surface it is enough to know how likely each number of molecules is in a box of fixed volume.
+
+It has 64 boxes of the same size at the same time. Each one has some numbers of molecules, from an empty box to one a bit denser than the liquid. There are two kinds of moves:
+
+- **All the molecules of a box move,** with 20 steps of molecular dynamics from random velocities. The box keeps the new places with the probability $`\min(1, e^{-\Delta H/k_BT})`$, where $`\Delta H`$ is the change of its total energy, which is only the error of the steps. This is hybrid Monte Carlo [28, 29], and the result does not depend on the length of the steps. Each box finds the longest ones that it keeps 7 of 10 times.
+- **A molecule enters** at a random place, **or one leaves.** There are 6 of these per molecule of the full box and sweep. Their energies say how likely each number of molecules is.
+
+In contact with a gas of activity $`z`$, the likelihood $`\Pi_N`$ of $`N`$ molecules has
+
+```math
+\ln\Pi_N = N \ln z - \sum_{n \lt N} \ell_n,
+```
+
+where $`\ell_n`$ is the logarithm of the activity that makes $`n`$ and $`n + 1`$ equally likely. It comes from the energies of the ones that enter in a box with $`n`$ molecules and of the ones that leave a box with $`n + 1`$, with the method of Bennett [30, 31]: the logistic curve that tells one group from the other best. All the $`\ell_n`$ are fitted at the same time, as a smooth curve.
+
+At low temperature, $`\ell_n`$ goes up, then down, and then up again. The first part is the vapour, and the last one the liquid. The pressure of the vapour is
+
+```math
+\frac{PV}{k_BT} = \ln \sum_{N\ \mathrm{of\ the\ vapour}} \frac{\Pi_N}{\Pi_0},
+```
+
+and at the vapour pressure the liquid has the same total likelihood as the vapour. The density of the liquid comes from its forces: from the full box down, it is the first one with that pressure. The heat comes from the energies of both.
+
+**Errors.** The boxes make 8 groups, and the errors come from leaving out each group in turn. The groups share only the $`\ell_n`$ that they find on the way, and each box has the numbers of its neighbours too, and not more. With wider ranges, the runs of a cold liquid differed 1.3 times more than their errors, because of what they share. Now 28 runs of Lennard-Jones at 0.75 differ 0.9 times their errors, and 28 runs of ethane at 160 K, 1.1 times.
+
+**The first density.** The full box has to be denser than the liquid, by some 8 %. At the critical point, the second virial coefficient is some $`-6`$ times the volume of a molecule [32], and the densities of simple liquids follow the same law [33]. For methane, ethane and ethylene, with 200 seeds each, that is within 20 % of the density of the full box, and then the first boxes correct it. If the whole run still finds that the liquid does not fit, it starts again with a box 10 % denser.
+
+**Against the same potential.** The NIST has these values for Lennard-Jones and for ethane, from its own program [36]. In units of $`\varepsilon`$ and $`\sigma`$, with three runs per temperature:
+
+| $`k_BT`$ | Pressure (10⁻³) | NIST | Density of the liquid | NIST | Heat per atom | NIST |
+|---|---|---|---|---|---|---|
+| 0.70 | 1.37 ± 0.01 | 1.370 | 0.839 ± 0.001 | 0.844 | 6.73 ± 0.01 | 6.76 |
+| 0.80 | 4.70 ± 0.03 | 4.65 | 0.796 ± 0.001 | 0.800 | 6.36 ± 0.01 | 6.40 |
+| 0.90 | 11.92 ± 0.05 | 11.85 | 0.751 ± 0.001 | 0.753 | 5.96 ± 0.01 | 5.97 |
+| 1.00 | 24.95 ± 0.09 | 24.96 | 0.699 ± 0.003 | 0.701 | 5.41 ± 0.03 | 5.42 |
+| 1.10 | 45.9 ± 0.1 | 46.0 | 0.647 ± 0.003 | 0.641 | 4.75 ± 0.02 | 4.70 |
+| 1.20 | 77.2 ± 0.2 | 77.2 | 0.566 ± 0.002 | 0.563 | 3.74 ± 0.04 | 3.65 |
+
+And ethane, where the pressures are in bar and the densities in g/cm³:
+
+| K | Pressure | NIST | Measured | Density of the liquid | NIST | Measured | Heat (kJ/mol) | NIST | Measured |
+|---|---|---|---|---|---|---|---|---|---|
+| 160 | 0.369 ± 0.006 | 0.361 | 0.214 | 0.574 ± 0.001 | 0.573 | 0.574 | 14.19 ± 0.04 | 14.19 | 15.6 |
+| 180 | 1.199 ± 0.007 | 1.185 | 0.786 | 0.548 ± 0.001 | 0.548 | 0.549 | 13.49 ± 0.03 | 13.56 | 14.9 |
+| 200 | 3.03 ± 0.02 | 3.01 | 2.17 | 0.522 ± 0.001 | 0.523 | 0.524 | 12.82 ± 0.05 | 12.83 | 14.1 |
+| 220 | 6.40 ± 0.03 | 6.41 | 4.92 | 0.494 ± 0.002 | 0.494 | 0.496 | 11.94 ± 0.04 | 11.93 | 13.1 |
+| 240 | 11.94 ± 0.06 | 12.00 | 9.67 | 0.464 ± 0.001 | 0.463 | 0.465 | 10.91 ± 0.03 | 10.86 | 11.9 |
+| 260 | 20.38 ± 0.06 | 20.40 | 17.1 | 0.428 ± 0.002 | 0.426 | 0.429 | 9.50 ± 0.04 | 9.46 | 10.4 |
+| 280 | 32.4 ± 0.1 | 32.4 | 28.1 | 0.385 ± 0.004 | 0.379 | 0.383 | 7.7 ± 0.1 | 7.46 | 8.3 |
+
+The first pressure has the largest error, because the coldest liquid is the slowest one. With other 28 runs it is 0.365 ± 0.002, and with 14 runs four times longer 0.362 ± 0.001.
+
+**Against measurements** [37, 38, 39]. The potentials of the three gases [34, 35] were made to give the density of the liquid and the critical temperature:
+
+| | Critical temperature (K) | Measured | Critical density (g/cm³) | Measured |
+|---|---|---|---|---|
+| Methane | 191.9 ± 0.7 | 190.6 | 0.161 ± 0.001 | 0.163 |
+| Ethylene | 283 ± 1 | 282.4 | 0.220 ± 0.002 | 0.214 |
+| Ethane | 304 ± 1 | 305.3 | 0.212 ± 0.002 | 0.206 |
+
+They come from the densities at the highest temperatures, with the laws that they follow close to the critical point: $`\rho_l - \rho_v \propto (T_c - T)^{0.326}`$, and a mean that is a straight line.
+
+The density of the liquid is within 1 % of the measured one, except close to the critical point. The vapour pressure is worse. In methane it is 14 % too high at 100 K, 8 % at its boiling point and 1 % at 170 K. In ethylene and ethane, it goes from 9 % too high near the critical point to 72 % too high at the lowest temperatures. That is the potential, because the NIST finds the same in ethane.
+
+The last temperature of each fluid is the least exact one. There the vapour is 2 to 3 % lighter than the one of the NIST, and the heat 3 % higher. In methane at 180 K, the vapour is 11 % lighter than the measured one.
+
+**Size of the box.** At $`k_BT = 0.75\,\varepsilon`$, the density of the liquid is 0.25 ± 0.06 % below the one of the NIST with the usual 240 molecules, and 0.02 ± 0.06 % with 300. Close to the critical temperature, a drop and the vapour differ so little that the boxes do not tell them apart. `boiling` then raises an error, above some 0.95 times the critical temperature.
+
 ## Measurements
 
-- **Temperature:** $`k_BT = 2K/N_f`$, with $`N_f`$ the number of degrees of freedom. In a periodic box the motion of the centre of mass is taken out, and each fixed distance takes out one.
+- **Temperature:** $`k_BT = 2K/N_f`$, with $`N_f`$ the number of degrees of freedom. In a periodic box the motion of the centre of mass is taken out, and each fixed distance takes out one. $`K`$ is the mean of the kinetic energies in the middle of the step before the frame and of the one after it, $`\tfrac12\sum m v^2 + \tfrac{h^2}{8}\sum m a^2`$. For a harmonic spring in the heat bath, it is exact.
 - **Pressure:** $`p = \left(N k_BT + \tfrac{1}{d}\sum_{i<j}\mathbf r_{ij}\cdot\mathbf F_{ij}\right)/V`$ in $`d`$ dimensions.
 - **Diffusion:** the slope of the mean square displacement, $`\langle|\mathbf r(t) - \mathbf r(0)|^2\rangle \to 2dDt`$. The average is over all the pairs of frames with the same separation, with a Fourier transform.
 
@@ -260,3 +353,17 @@ The rest is relativity, the asteroids and the Moon.
 24. A. Anagnostopoulos, *Fundamental understanding of the interfacial behavior of molten salt based nanosuspensions*, [PhD thesis, University of Birmingham (2020)](https://etheses.bham.ac.uk/id/eprint/10635/), tables 5.1 and 5.3 and figure 5.7.
 25. G. J. Janz et al., *Molten salts: volume 1*, [NSRDS-NBS 15 (1968)](https://doi.org/10.6028/NBS.NSRDS.15), for the pure salts.
 26. A. B. Zavoico, *Solar power tower design basis document*, [SAND2001-2100 (2001)](https://doi.org/10.2172/786629), for solar salt.
+27. K.-H. Chow and D. M. Ferguson, *Isothermal-isobaric molecular dynamics simulations with Monte Carlo volume sampling*, Comput. Phys. Commun. **91**, 283 (1995).
+28. S. Duane, A. D. Kennedy, B. J. Pendleton and D. Roweth, *Hybrid Monte Carlo*, Phys. Lett. B **195**, 216 (1987).
+29. B. Mehlig, D. W. Heermann and B. M. Forrest, *Hybrid Monte Carlo method for condensed-matter systems*, Phys. Rev. B **45**, 679 (1992).
+30. C. H. Bennett, *Efficient estimation of free energy differences from Monte Carlo data*, J. Comput. Phys. **22**, 245 (1976).
+31. M. R. Shirts, E. Bair, G. Hooker and V. S. Pande, *Equilibrium free energies from nonequilibrium measurements using maximum-likelihood methods*, Phys. Rev. Lett. **91**, 140601 (2003).
+32. G. A. Vliegenthart and H. N. W. Lekkerkerker, *Predicting the gas-liquid critical point from the second virial coefficient*, J. Chem. Phys. **112**, 5364 (2000).
+33. E. A. Guggenheim, *The principle of corresponding states*, J. Chem. Phys. **13**, 253 (1945).
+34. M. G. Martin and J. I. Siepmann, *Transferable potentials for phase equilibria. 1. United-atom description of n-alkanes*, J. Phys. Chem. B **102**, 2569 (1998).
+35. C. D. Wick, M. G. Martin and J. I. Siepmann, *Transferable potentials for phase equilibria. 4. United-atom description of linear and branched alkenes and alkylbenzenes*, J. Phys. Chem. B **104**, 8008 (2000).
+36. NIST Standard Reference Simulation Website, *SAT-TMMC: liquid-vapor coexistence properties*, for [Lennard-Jones](https://mmlapps.nist.gov/srs/LJ_PURE/sattmmc.htm) and [ethane](https://mmlapps.nist.gov/srs/ETHANE/ethane_sat.htm).
+37. U. Setzmann and W. Wagner, *A new equation of state and tables of thermodynamic properties for methane*, J. Phys. Chem. Ref. Data **20**, 1061 (1991).
+38. D. Bücker and W. Wagner, *A reference equation of state for the thermodynamic properties of ethane*, J. Phys. Chem. Ref. Data **35**, 205 (2006).
+39. J. Smukala, R. Span and W. Wagner, *New equation of state for ethylene*, J. Phys. Chem. Ref. Data **29**, 1053 (2000).
+40. G. S. Kell, *Density, thermal expansivity, and compressibility of liquid water from 0 to 150 °C*, J. Chem. Eng. Data **20**, 97 (1975).
