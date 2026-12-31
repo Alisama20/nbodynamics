@@ -26,6 +26,7 @@ _STEPS = 20  # of molecular dynamics, each time that the molecules move
 _CHANGES = 6  # molecules that enter or leave in each sweep, for each one of the full box
 _BLOCKS = 10  # times that the level changes
 _PARTS = 8  # groups of boxes, for the errors
+_ABOVE = "it does not boil: the temperature is close to the critical one, or above"
 
 
 @dataclass(frozen=True)
@@ -136,7 +137,8 @@ def boiling(
                 break  # close to the critical point, only the whole run says it
             number *= 1.1
             continue
-        better = float(liquid * (1.05 + 2 * spread))
+        # The spread is some 2 to 5 %, but so few sweeps can give much more.
+        better = float(liquid * (1.05 + 2 * min(spread, 0.08)))
         if abs(number / better - 1) < 0.05:
             break
         number = better
@@ -549,9 +551,7 @@ class Boxes:
         low = int(np.argmax(np.maximum.accumulate(level) - level))
         top = int(np.argmax(level[: low + 1]))
         if level[top] - level[low] < 0.1:
-            raise ValueError(
-                "it does not boil: the temperature is close to the critical one, or above"
-            )
+            raise ValueError(_ABOVE)
         gas = number[: top + 1]
         summed = np.append(0, np.cumsum(level))
 
@@ -572,6 +572,8 @@ class Boxes:
             # At the vapour pressure, a box with vapour is as likely as one with liquid.
             needed = float(np.interp(liquid, number, summed) - np.log(2 * np.pi * spread) / 2)
             ends = level[0] - 50, level[top] + 50
+            if balance(ends[1], liquid, needed) <= 0:
+                raise ValueError(_ABOVE)
             activity = float(brentq(balance, *ends, args=(liquid, needed)))
             weights = gas * activity - summed[gas]
             pressure = self.temperature / volume * float(logsumexp(weights))

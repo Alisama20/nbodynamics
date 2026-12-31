@@ -5,13 +5,13 @@
 3. Methane and ethylene, against their measured properties.
 4. The critical point of the four, from the densities.
 
-It uses all the cores of the computer but two, and takes some 15 minutes with 14 of them. The
-results are saved in ``boiling.json``.
+It uses all the cores of the computer but two, and takes some 25 minutes with 14 of them. Each run
+is saved in ``boiling.json``.
 """
 
 import json
 import os
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -127,7 +127,7 @@ def draw(results):
     """Densities and vapour pressure of the three gases, simulated and measured."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(8.4, 3.9), layout="constrained")
     for name, color in COLORS.items():
-        temperatures, values, errors = (np.array(x) for x in results[name][:3])
+        temperatures, values, errors = (np.array(x) for x in results[name])
         top, middle = CRITICAL[name]
         real = np.array([MEASURED[name][t] for t in temperatures.tolist()])
         curve = np.append(real[:, 1], np.append(middle, real[::-1, 2]))
@@ -162,48 +162,45 @@ def draw(results):
     fig.savefig(IMAGES / "boiling.png", dpi=150)
 
 
-def main():
+def analyse(runs):
+    """Mean of the runs of each case, against the published values, and the critical points."""
     published = {"Lennard-Jones": NIST, **MEASURED}
     results = {}
+    for name, table in published.items():
+        values, errors = [], []
+        for temperature in table:
+            found = np.array([run for *case, run in runs if case[:2] == [name, temperature]])
+            own = np.sqrt(np.mean(found[:, 1] ** 2, axis=0))
+            spread = found[:, 0].std(axis=0, ddof=1)
+            values.append(found[:, 0].mean(axis=0))
+            errors.append(np.maximum(own, spread) / len(found) ** 0.5)
+            others = {"published": table[temperature]}
+            if name == "ethane":
+                others = {"measured": table[temperature], "NIST": NIST_ETHANE[temperature]}
+            both = zip(values[-1], errors[-1], strict=True)
+            line = f"{name} at {temperature}: " + "  ".join(f"{a:.4g} +- {b:.1g}" for a, b in both)
+            for title, other in others.items():
+                away = 100 * (values[-1] / np.array(other) - 1)
+                line += f"   {title}: " + " ".join(f"{x:+.1f} %" for x in away)
+            print(line)
+        point, error = critical(np.array(list(table)), np.array(values), np.array(errors))
+        print(f"{name}: critical point {point} +- {error}, published {CRITICAL[name]}")
+        results[name] = list(table), np.array(values), np.array(errors)
+    return results
+
+
+def main():
+    published = {"Lennard-Jones": NIST, **MEASURED}
+    # The molecules of two atoms first, because they take longer.
+    cases = [(n, t, s) for n in reversed(published) for t in published[n] for s in range(SEEDS)]
+    runs = []
     with ProcessPoolExecutor(max(1, os.cpu_count() - 2)) as pool:
-        # The molecules of two atoms first, because they take longer.
-        jobs = {
-            name: [[pool.submit(boil, (name, t, s)) for s in range(SEEDS)] for t in published[name]]
-            for name in reversed(published)
-        }
-        for name, table in published.items():
-            values, errors = [], []
-            for temperature, runs in zip(table, jobs[name], strict=True):
-                found = np.array([job.result() for job in runs])
-                own = np.sqrt(np.mean(found[:, 1] ** 2, axis=0))
-                spread = found[:, 0].std(axis=0, ddof=1)
-                values.append(found[:, 0].mean(axis=0))
-                errors.append(np.maximum(own, spread) / SEEDS**0.5)
-                others = {"published": table[temperature]}
-                if name == "ethane":
-                    others = {"measured": table[temperature], "NIST": NIST_ETHANE[temperature]}
-                print(f"{name} at {temperature}: ", end="")
-                print(
-                    "  ".join(
-                        f"{a:.4g} +- {b:.1g}" for a, b in zip(values[-1], errors[-1], strict=True)
-                    ),
-                    end="",
-                )
-                for title, other in others.items():
-                    print(
-                        f"   {title}:",
-                        " ".join(f"{x:+.1f} %" for x in 100 * (values[-1] / np.array(other) - 1)),
-                        end="",
-                    )
-                print(flush=True)
-            point = critical(np.array(list(table)), np.array(values), np.array(errors))
-            print(f"{name}: critical point {point[0]} +- {point[1]}, published {CRITICAL[name]}")
-            results[name] = [
-                list(table), np.array(values).tolist(), np.array(errors).tolist(),
-                *(x.tolist() for x in point),
-            ]  # fmt: skip
-    RESULTS.write_text(json.dumps(results))
-    draw(results)
+        jobs = {pool.submit(boil, case): case for case in cases}
+        for job in as_completed(jobs):
+            runs.append([*jobs[job], job.result().tolist()])
+            RESULTS.write_text(json.dumps(sorted(runs)))
+            print(f"{len(runs)} of {len(cases)}:", *jobs[job], flush=True)
+    draw(analyse(runs))
 
 
 if __name__ == "__main__":

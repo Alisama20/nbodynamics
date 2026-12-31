@@ -25,7 +25,7 @@ REPLICAS = 14
 KELVIN = {"water": 298.15, "solar salt": 673, "NaCl": 1082}
 STEPS = {"water": 2, "solar salt": 1, "NaCl": 4}  # fs
 # OpenMM with the same potential, my runs, and J. L. Aragones et al. (2012) for the NaCl.
-OTHERS = {"water": 0.9966, "solar salt": 1.739, "NaCl": 1.465}
+OTHERS = {"water": 0.9985, "solar salt": 1.739, "NaCl": 1.465}
 
 
 def settle(name, seed):
