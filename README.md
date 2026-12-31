@@ -122,7 +122,7 @@ methane = boiling("methane", 111.7 * BOLTZMANN, seed=1)
 
 methane.pressure / BAR  # 1.1
 methane.liquid, methane.vapour  # 0.42 and 0.0020, in g/cm³
-methane.error.liquid  # 0.0007
+methane.error.liquid  # 0.0005
 ```
 
 It also takes a `Molecule` of your own, if it is rigid and has no charges.
@@ -211,9 +211,9 @@ The scripts are in [`benchmarks`](benchmarks). The potential of the salts comes 
 | The same | 1.739 ± 0.002 | 1.836 | measured [9] |
 | Diffusion of the nitrate and the sodium in the same NaNO₃ (10⁻⁵ cm²/s) | 0.62 ± 0.02 and 0.94 ± 0.03 | 0.60 ± 0.02 and 0.91 ± 0.03 | OpenMM, my run |
 | Forces in water and in molten nitrates | | different by less than 1 in 10,000 | [OpenMM](benchmarks/another_program.py) |
-| Vapour pressure of ethane at 240 K, with the same potential (bar) | 11.91 ± 0.05 | 12.00 | simulation [10] |
-| Density of that liquid (g/cm³) | 0.463 ± 0.001 | 0.463 | simulation [10] |
-| Critical temperature of methane, ethylene and ethane (K) | 192 ± 1, 284 ± 2 and 301 ± 1 | 190.6, 282.4 and 305.3 | measured [11, 12, 13] |
+| Vapour pressure of ethane at 240 K, with the same potential (bar) | 11.94 ± 0.06 | 12.00 | simulation [10] |
+| Density of that liquid (g/cm³) | 0.464 ± 0.001 | 0.463 | simulation [10] |
+| Critical temperature of methane, ethylene and ethane (K) | 192 ± 1, 283 ± 1 and 304 ± 1 | 190.6, 282.4 and 305.3 | measured [11, 12, 13] |
 
 Density and conductivity of four molten chlorides, against measurements [5]:
 
@@ -225,7 +225,7 @@ Three gases that boil, against measurements [11, 12, 13]:
 
 <img width="840" alt="Densities of the liquid and the vapour of methane, ethylene and ethane at each temperature, and their vapour pressure: the densities are on the measured curves, and the pressure of ethylene and ethane is above them" src="docs/images/boiling.png">
 
-The points are the simulation, and the lines the measured values. On the left, each gas has the density of its vapour and the one of its liquid, which meet at the critical point. The densities agree. The vapour pressure of methane is up to 11 % too high, and the ones of ethylene and ethane from 10 to 75 %. That comes from the potential: with the same one, the NIST has the same pressures of ethane [10].
+The points are the simulation, and the lines the measured values. On the left, each gas has the density of its vapour and the one of its liquid, which meet at the critical point. The densities agree. The vapour pressure of methane is up to 14 % too high, and the ones of ethylene and ethane from 9 to 72 %. That comes from the potential: with the same one, the NIST has the same pressures of ethane [10].
 
 In molten nitrates the density is 4 to 7 % too low, and the conductivity 2 to 3 times lower than the measured one. That is also the potential, because OpenMM gives the same with it. So use it for the structure and not for the conductivity. [More about it](docs/method.md#molecules).
 
