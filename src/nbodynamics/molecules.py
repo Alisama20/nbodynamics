@@ -218,14 +218,14 @@ def liquid(
     random = np.random.default_rng(seed)
     masses = np.concatenate([kind.masses for kind in kinds])
     side = float(np.cbrt(masses.sum() / (density * _GRAM)))
-    places = random.permutation(_places(len(kinds)))[: len(kinds)] * side
+    centres = random.permutation(places(len(kinds)))[: len(kinds)] * side
     turns = Rotation.from_quat(random.standard_normal((len(kinds), 4)))
     sizes = [len(kind.atoms) for kind in kinds]
     starts = np.cumsum([0, *sizes[:-1]])
     positions = np.concatenate(
         [
             place + turn.apply(np.asarray(kind.positions, dtype=np.float64))
-            for place, turn, kind in zip(places, turns, kinds, strict=True)
+            for place, turn, kind in zip(centres, turns, kinds, strict=True)
         ]
     )
 
@@ -254,6 +254,7 @@ def liquid(
             cutoff=reach,
             smooth=False,
             exclude=exclude,
+            tail=True,
         )
     ]
     if np.any(charges):
@@ -285,7 +286,7 @@ def liquid(
     )
 
 
-def _places(count: int) -> Array:
+def places(count: int) -> Array:
     """Places in a cube of side one, as far as possible from each other."""
     best, apart = np.zeros((1, 3)), 0.0
     for name, sites, near in (

@@ -27,7 +27,8 @@ def radial_distribution(
     positions
         Positions in a periodic box: one frame, or several along the first axis.
     box
-        Length of the box: one number, or one per axis.
+        Length of the box: one number, or one per axis. If it changes, one row per frame, such
+        as ``Trajectory.boxes``.
     bins
         Number of intervals of the distance.
     reach
@@ -50,13 +51,13 @@ def radial_distribution(
     if len(frames) != len(partners):
         raise ValueError(f"others must have {len(frames)} frames, got {len(partners)}")
     count, ndim = frames.shape[1:]
-    lengths = np.array(np.broadcast_to(box, ndim), dtype=np.float64)
-    reach = float(lengths.min()) / 2 if reach is None else reach
-    if not 0 < reach <= lengths.min() / 2:
+    boxes = np.array(np.broadcast_to(box, (len(frames), ndim)), dtype=np.float64)
+    reach = float(boxes.min()) / 2 if reach is None else reach
+    if not 0 < reach <= boxes.min() / 2:
         raise ValueError(f"reach must be positive and at most half of the box, got {reach}")
     edges = np.linspace(0, reach, bins + 1)
     total = np.zeros(bins)
-    for frame, partner in zip(frames, partners, strict=True):
+    for frame, partner, lengths in zip(frames, partners, boxes, strict=True):
         wrapped, target = _wrap(frame, lengths), _wrap(partner, lengths)
         tree = cKDTree(wrapped, boxsize=lengths)
         if others is None:
@@ -68,10 +69,10 @@ def radial_distribution(
             i, j = near["i"], near["j"]
         separation = wrapped[i] - target[j]
         separation -= lengths * np.round(separation / lengths)
-        total += np.histogram(np.linalg.norm(separation, axis=1), edges)[0]
+        total += np.histogram(np.linalg.norm(separation, axis=1), edges)[0] * np.prod(lengths)
     volume = np.pi ** (ndim / 2) / gamma(ndim / 2 + 1) * np.diff(edges**ndim)
     pairs = count * (count - 1) / 2 if others is None else count * partners.shape[1]
-    density = total / len(frames) / (pairs * volume / np.prod(lengths))
+    density = total / len(frames) / (pairs * volume)
     return (edges[1:] + edges[:-1]) / 2, density
 
 

@@ -74,7 +74,8 @@ class Exclude:
 class Neighbours:
     """Pairs of particles that are close to each other.
 
-    The list includes a margin. It is valid until a particle has moved by half of it.
+    The list includes a margin. It is valid until a particle has moved by half of it. If the box
+    changes with everything inside, only what each particle moves apart from that counts.
     """
 
     def __init__(self, exclude: Exclude | None = None) -> None:
@@ -82,25 +83,16 @@ class Neighbours:
         self._pairs: tuple[Indices, Indices] | None = None
         self._reference: Array | None = None
         self._box: Array | None = None
-        self._reach = 0.0
+        self._far = 0.0
 
     def find(self, positions: Array, box: Array | None, reach: float) -> tuple[Indices, Indices]:
         """Pairs that can be closer than a distance."""
+        if self._pairs is not None and self._complete(positions, box, reach):
+            return self._pairs
         margin = 0.1 * reach
         if box is not None:
             # In a small box, the margin is what fits. Without it, the list is for one step.
             margin = max(min(margin, float(box.min()) / 2 - reach), 0.0)
-        known = self._reference
-        if (
-            self._pairs is not None
-            and known is not None
-            and known.shape == positions.shape
-            and reach == self._reach
-        ):
-            same = box is self._box or np.array_equal(box, self._box)  # type: ignore[arg-type]
-            moved = np.einsum("pk,pk->p", positions - known, positions - known).max(initial=0)
-            if same and moved < (margin / 2) ** 2:
-                return self._pairs
         far = reach + margin
         if box is None:
             tree = cKDTree(positions)
@@ -113,8 +105,24 @@ class Neighbours:
         pairs = pairs[np.argsort(pairs[:, 0], kind="stable")]  # in order, memory is faster
         self._pairs = pairs[:, 0].copy(), pairs[:, 1].copy()
         self._reference = positions.copy()
-        self._box, self._reach = box, reach
+        self._box, self._far = box, far
         return self._pairs
+
+    def _complete(self, positions: Array, box: Array | None, reach: float) -> bool:
+        """Tell if the last list still has all the pairs, and not too many."""
+        known, scale = self._reference, 1.0
+        if known is None or known.shape != positions.shape or (box is None) != (self._box is None):
+            return False
+        if box is not None and self._box is not None and box is not self._box:
+            scale = float(box[0] / self._box[0])
+            if not np.allclose(box, scale * self._box, rtol=1e-12):
+                return False
+        margin = scale * self._far - reach
+        moved = positions - scale * known
+        return (
+            0 <= margin <= 0.2 * reach
+            and np.einsum("pk,pk->p", moved, moved).max(initial=0) <= (margin / 2) ** 2
+        )
 
 
 class Pairwise(Force):
@@ -281,6 +289,9 @@ class Shifted(Pairwise):
         If true, the force is also zero at the cutoff.
     exclude
         Pairs of particles that do not feel the force.
+    tail
+        If true, the energy and the virial in a periodic box have the mean effect of what the
+        cutoff leaves out.
     """
 
     def __init__(
@@ -290,6 +301,7 @@ class Shifted(Pairwise):
         cutoff: float,
         smooth: bool,
         exclude: ArrayLike | None = None,
+        tail: bool = False,
     ) -> None:
         super().__init__(cutoff, exclude)
         self.smooth = smooth
@@ -302,6 +314,11 @@ class Shifted(Pairwise):
             self._level = energy
             if smooth:
                 self._slope = strength * self.cutoff
+        self._rest: tuple[float, float] | None = None
+        if tail:
+            if smooth or not np.isfinite(self.cutoff):
+                raise ValueError("the tail needs a cutoff and smooth=False")
+            self._rest = self.tail(1.0)
 
     @abstractmethod
     def bare(self, squares: Array, pair: Indices | int) -> tuple[Array, Array]:
@@ -315,6 +332,16 @@ class Shifted(Pairwise):
         """Check the number of particles."""
         check_count(self._kinds, positions)
         return self.cutoff
+
+    def beyond(self, positions: Array, masses: Array, box: Array | None) -> Result | None:
+        """Mean effect of what the cutoff leaves out, if it was asked for."""
+        if self._rest is None or box is None:
+            return None
+        if len(box) != 3:
+            raise ValueError("the tail needs three dimensions")
+        energy, pressure = self._rest
+        pairs = len(positions) ** 2 / float(np.prod(box))
+        return Result(np.zeros_like(positions), pairs * energy, 3 * pairs * pressure)
 
     def profile(
         self, squares: Array, first: Indices, second: Indices, masses: Array
@@ -336,7 +363,7 @@ class Shifted(Pairwise):
         """Mean effect of what the cutoff leaves out, for a uniform fluid in three dimensions.
 
         Only for ``smooth=False``. The energy also takes out the constant that was added to
-        each pair.
+        each pair. With the option ``tail``, a simulation already has it.
 
         Parameters
         ----------
@@ -392,6 +419,9 @@ class LennardJones(Shifted):
     exclude
         Pairs of particles that do not feel this force, with one row per pair, such as the
         atoms of the same molecule.
+    tail
+        If true, the energy and the pressure in a periodic box have the mean effect of what the
+        cutoff leaves out, for a uniform fluid. It needs ``smooth=False``.
     """
 
     def __init__(
@@ -401,6 +431,7 @@ class LennardJones(Shifted):
         cutoff: float | None = None,
         smooth: bool = True,
         exclude: ArrayLike | None = None,
+        tail: bool = False,
     ) -> None:
         self.epsilon = np.asarray(epsilon, dtype=np.float64)
         self.sigma = np.asarray(sigma, dtype=np.float64)
@@ -414,7 +445,7 @@ class LennardJones(Shifted):
         self._depth = np.sqrt(np.outer(depth, depth)).ravel()
         self._size = (np.add.outer(size, size) / 2).ravel() ** 2
         longest = 2.5 * float(size.max()) if cutoff is None else cutoff
-        super().__init__(kinds, len(depth), longest, smooth, exclude)
+        super().__init__(kinds, len(depth), longest, smooth, exclude, tail)
 
     def bare(self, squares: Array, pair: Indices | int) -> tuple[Array, Array]:
         """Energy, and force over distance, before the potential is moved."""

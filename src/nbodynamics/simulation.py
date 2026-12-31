@@ -11,6 +11,8 @@ from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
+from nbodynamics.bodies import Bodies
+from nbodynamics.bonds import Bonded
 from nbodynamics.forces import Array, Force, Neighbours, Result, add_forces
 from nbodynamics.rigid import Rigid
 
@@ -42,6 +44,7 @@ _HALVES = {
     ],
 }
 _FRACTIONS = {order: half[:-1] + half[::-1] for order, half in _HALVES.items()}
+VOLUME = 25  # steps between two changes of the volume, at constant pressure
 
 
 @dataclass(frozen=True)
@@ -73,8 +76,13 @@ class Trajectory:
         the positions go on outside it: use ``positions % box`` to plot them.
     potential, virial
         Potential energy, and the sum of distance times force of the pairs.
-    masses, box
+    middle
+        Kinetic energy in the middle of the steps: the mean of the one before each frame and
+        the one after it. The temperature and the pressure come from it.
+    masses
         As in :class:`Simulation`.
+    boxes
+        Lengths of the box, with one row per frame, or None.
     rigid
         Number of rigid distances.
     """
@@ -84,9 +92,27 @@ class Trajectory:
     velocities: Array
     potential: Array
     virial: Array
+    middle: Array
     masses: Array
-    box: Array | None
+    boxes: Array | None
     rigid: int = 0
+
+    @property
+    def box(self) -> Array | None:
+        """Lengths of the box in the last frame, or None. Only a constant pressure changes them."""
+        return None if self.boxes is None else np.asarray(self.boxes[-1])
+
+    @property
+    def volume(self) -> Array:
+        """Volume of the box in each frame."""
+        if self.boxes is None:
+            raise ValueError("the volume needs a periodic box")
+        return np.asarray(np.prod(self.boxes, axis=1))
+
+    @property
+    def density(self) -> Array:
+        """Total mass over the volume in each frame."""
+        return np.asarray(self.masses.sum() / self.volume)
 
     @property
     def relative(self) -> Array:
@@ -132,25 +158,25 @@ class Trajectory:
         In a periodic box the total momentum is taken out, with its degrees of freedom. Each
         rigid distance also takes out one.
 
-        With springs it is a bit low, because the velocities at the end of a step miss a part
-        ``(step * frequency)**2 / 4`` of the energy. The heat bath does not use it.
+        It comes from the velocities in the middle of the steps. The ones at the end of a step,
+        which are in ``velocities``, miss a part ``(step * frequency)**2 / 4`` of the energy of
+        a spring.
         """
         _, count, ndim = self.positions.shape
         free = count * ndim - self.rigid
-        if self.box is None:
-            return np.asarray(2 * self.kinetic / free)
+        if self.boxes is None:
+            return np.asarray(2 * self.middle / free)
         drift = np.einsum("fk,fk->f", self.momentum, self.momentum) / (2 * self.masses.sum())
-        return np.asarray(2 * (self.kinetic - drift) / max(free - ndim, 1))
+        return np.asarray(2 * (self.middle - drift) / max(free - ndim, 1))
 
     @property
     def pressure(self) -> Array:
         """Pressure of each frame, from the temperature and the virial. It needs a box."""
-        if self.box is None:
+        if self.boxes is None:
             raise ValueError("the pressure needs a periodic box")
         _, count, ndim = self.positions.shape
-        volume = np.prod(self.box)
         free = count - self.rigid / ndim
-        return np.asarray((free * self.temperature + self.virial / ndim) / volume)
+        return np.asarray((free * self.temperature + self.virial / ndim) / self.volume)
 
 
 class Simulation:
@@ -178,8 +204,11 @@ class Simulation:
         per step.
     bath
         Heat bath. It needs order 2.
+    pressure
+        Pressure that the box keeps. It needs a bath and a periodic box. The volume then changes
+        from time to time, with the method of Monte Carlo, and each molecule moves as a whole.
     seed
-        Seed of the random numbers of the bath.
+        Seed of the random numbers of the bath and the volume.
 
     Attributes
     ----------
@@ -211,6 +240,7 @@ class Simulation:
         rigid: ArrayLike | None = None,
         order: int = 2,
         bath: Langevin | None = None,
+        pressure: float | None = None,
         seed: int | None = None,
     ) -> None:
         self.positions = np.array(positions, dtype=np.float64)
@@ -234,8 +264,11 @@ class Simulation:
             raise ValueError(f"order must be 2, 4, 6 or 8, got {order}")
         if bath is not None and order != 2:
             raise ValueError("a heat bath needs order 2")
+        if pressure is not None and (bath is None or self.box is None):
+            raise ValueError("a constant pressure needs a heat bath and a periodic box")
         self.order = order
         self.bath = bath
+        self.pressure = pressure
         self.time = 0.0
         self._random = np.random.default_rng(seed)
         self._neighbours: dict[bytes, Neighbours] = {}
@@ -245,6 +278,9 @@ class Simulation:
         self._now = self._evaluate()
         if not np.isfinite(self._now.energy):
             raise ValueError("two particles are at the same point")
+        self._bodies: Bodies | None = None
+        self._reach = 0.01  # largest change of the logarithm of the volume
+        self._tries = self._changes = self._steps = 0
 
     def run(self, step: float, steps: int, every: int = 1) -> Trajectory:
         """Move the particles, and save the state from time to time.
@@ -275,7 +311,8 @@ class Simulation:
         frames = steps // every + 1
         shape = (frames, *self.positions.shape)
         positions, velocities = np.empty(shape), np.empty(shape)
-        times, potential, virial = np.empty((3, frames))
+        times, potential, virial, middle = np.empty((4, frames))
+        boxes = None if self.box is None else np.empty((frames, len(self.box)))
         self._straighten()
         for index in range(steps + 1):
             if index:
@@ -284,14 +321,14 @@ class Simulation:
                 frame = index // every
                 times[frame] = self.time
                 positions[frame], velocities[frame] = self.positions, self.velocities
-                potential[frame], virial[frame] = self._now.energy, self._now.virial
-                if self._rigid is not None:
-                    virial[frame] += self._rigid.virial(
-                        self.positions, self.velocities, self._now.forces
-                    )
+                potential[frame] = self._now.energy
+                virial[frame], middle[frame] = self._measure(step)
+                if boxes is not None:
+                    boxes[frame] = self.box
         rigid = 0 if self._rigid is None else len(self._rigid)
+        masses = self.masses.copy()
         return Trajectory(
-            times, positions, velocities, potential, virial, self.masses.copy(), self.box, rigid
+            times, positions, velocities, potential, virial, middle, masses, boxes, rigid
         )
 
     def relax(self, steps: int = 200, reach: float = 0.1) -> float:
@@ -373,6 +410,18 @@ class Simulation:
         self._now = self._evaluate()
         return np.asarray(np.cbrt(np.bincount(group, radii**3, count)))
 
+    def _measure(self, step: float) -> tuple[float, float]:
+        """Virial, and kinetic energy in the middle of the steps before and after this moment."""
+        if self.order > 2:
+            step = 0.0  # the velocities at the end of the step do not have that error
+        pulls = self._now.forces / self.masses[:, None]
+        virial = self._now.virial
+        if self._rigid is not None:
+            virial += self._rigid.hold(self.positions, self.velocities, pulls, step)
+        squares = np.einsum("pk,pk->p", self.velocities, self.velocities)
+        squares += step**2 / 4 * np.einsum("pk,pk->p", pulls, pulls)
+        return virial, float(self.masses @ squares) / 2
+
     def _evaluate(self) -> Result:
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             return add_forces(self.forces, self._neighbours, self.positions, self.masses, self.box)
@@ -412,6 +461,54 @@ class Simulation:
             self._kick(part / 2)
             self._straighten()
         self.time += step
+        self._steps += 1
+        if self.pressure is not None and self._steps % VOLUME == 0:
+            self._change_volume(self.pressure)
+
+    def _change_volume(self, pressure: float) -> None:
+        """Try another volume, and keep it with the probability of Metropolis.
+
+        The velocities do not change, nor the shape of the molecules.
+        """
+        if self.bath is None or self.box is None:
+            raise ValueError("a constant pressure needs a heat bath and a periodic box")
+        if self._bodies is None:
+            self._bodies = Bodies(self._links(), self.positions, self.masses, self.box)
+        before, box, last = self.positions, self.box, self._now
+        grow = self._reach * self._random.uniform(-1, 1)  # of the logarithm of the volume
+        factor = float(np.exp(grow / len(box)))
+        self.positions = self._bodies.scale(before, box, factor)
+        self._fit(box * factor)
+        self._now = self._evaluate()
+        work = self._now.energy - last.energy + pressure * float(np.prod(box) * np.expm1(grow))
+        cost = work / self.bath.temperature - (self._bodies.number + 1) * grow
+        self._tries += 1
+        if -cost > np.log(self._random.random()):
+            self._changes += 1
+        else:
+            self.positions, self._now = before, last
+            self._fit(box)
+        if self._tries == 10:
+            # Between a quarter and three quarters of the changes should be accepted.
+            if self._changes < 3:
+                self._reach /= 1.1
+            elif self._changes > 7:
+                self._reach = min(1.1 * self._reach, 0.3)
+            self._tries = self._changes = 0
+
+    def _fit(self, box: Array) -> None:
+        self.box = box
+        if self._rigid is not None:
+            self._rigid.fit(box)
+
+    def _links(self) -> NDArray[np.intp]:
+        """Pairs of particles of the same molecule, from the springs and the rigid distances."""
+        links = [] if self._rigid is None else [self._rigid.pairs]
+        for force in self.forces:
+            if isinstance(force, Bonded):
+                rows = force.particles
+                links += [rows[:, k : k + 2] for k in range(rows.shape[1] - 1)]
+        return np.concatenate([np.empty((0, 2), dtype=np.intp), *links])
 
     def _exchange_heat(self, bath: Langevin, time: float) -> None:
         """Exact solution of the friction and the noise (Leimkuhler and Matthews, 2013)."""
