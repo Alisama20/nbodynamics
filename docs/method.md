@@ -265,42 +265,42 @@ and at the vapour pressure the liquid has the same total likelihood as the vapou
 
 **The first density.** The full box has to be a bit denser than the liquid. At the critical point, the second virial coefficient is some $`-6`$ times the volume of a molecule [32], and the densities of simple liquids follow the same law [33]. That is good to 10 %, and then the first boxes correct it.
 
-**Against the same potential.** The NIST has these values for Lennard-Jones and for ethane, from other methods [36]. In units of $`\varepsilon`$ and $`\sigma`$, with three runs per temperature:
+**Against the same potential.** The NIST has these values for Lennard-Jones and for ethane, from its own program [36]. In units of $`\varepsilon`$ and $`\sigma`$, with three runs per temperature:
 
 | $`k_BT`$ | Pressure (10⁻³) | NIST | Density of the liquid | NIST | Heat per atom | NIST |
 |---|---|---|---|---|---|---|
-| 0.70 | 1.382 ± 0.008 | 1.370 | 0.841 ± 0.001 | 0.844 | 6.75 ± 0.01 | 6.76 |
-| 0.80 | 4.63 ± 0.02 | 4.65 | 0.799 ± 0.002 | 0.800 | 6.39 ± 0.03 | 6.40 |
-| 0.90 | 11.98 ± 0.04 | 11.85 | 0.751 ± 0.001 | 0.753 | 5.97 ± 0.02 | 5.97 |
-| 1.00 | 25.0 ± 0.1 | 25.0 | 0.698 ± 0.002 | 0.701 | 5.40 ± 0.02 | 5.42 |
-| 1.10 | 46.2 ± 0.1 | 46.0 | 0.642 ± 0.003 | 0.641 | 4.70 ± 0.02 | 4.70 |
-| 1.20 | 77.1 ± 0.5 | 77.2 | 0.56 ± 0.01 | 0.563 | 3.6 ± 0.1 | 3.65 |
+| 0.70 | 1.38 ± 0.01 | 1.370 | 0.841 ± 0.002 | 0.844 | 6.75 ± 0.02 | 6.76 |
+| 0.80 | 4.67 ± 0.02 | 4.65 | 0.798 ± 0.001 | 0.800 | 6.38 ± 0.02 | 6.40 |
+| 0.90 | 11.87 ± 0.05 | 11.85 | 0.752 ± 0.001 | 0.753 | 5.96 ± 0.01 | 5.97 |
+| 1.00 | 24.93 ± 0.07 | 24.96 | 0.700 ± 0.002 | 0.701 | 5.42 ± 0.02 | 5.42 |
+| 1.10 | 46.1 ± 0.1 | 46.0 | 0.641 ± 0.003 | 0.641 | 4.69 ± 0.03 | 4.70 |
+| 1.20 | 77.4 ± 0.3 | 77.2 | 0.555 ± 0.008 | 0.563 | 3.59 ± 0.07 | 3.65 |
 
 And ethane, where the pressures are in bar and the densities in g/cm³:
 
 | K | Pressure | NIST | Measured | Density of the liquid | NIST | Measured | Heat (kJ/mol) | NIST | Measured |
 |---|---|---|---|---|---|---|---|---|---|
-| 160 | 0.373 ± 0.003 | 0.361 | 0.214 | 0.573 ± 0.001 | 0.573 | 0.574 | 14.19 ± 0.04 | 14.19 | 15.6 |
-| 180 | 1.19 ± 0.01 | 1.19 | 0.786 | 0.547 ± 0.001 | 0.548 | 0.549 | 13.51 ± 0.03 | 13.56 | 14.9 |
-| 200 | 3.04 ± 0.02 | 3.01 | 2.17 | 0.522 ± 0.001 | 0.523 | 0.524 | 12.80 ± 0.03 | 12.83 | 14.1 |
-| 220 | 6.36 ± 0.02 | 6.41 | 4.92 | 0.495 ± 0.001 | 0.494 | 0.496 | 11.96 ± 0.04 | 11.93 | 13.1 |
-| 240 | 12.01 ± 0.04 | 12.00 | 9.67 | 0.462 ± 0.001 | 0.463 | 0.465 | 10.84 ± 0.05 | 10.86 | 11.9 |
-| 260 | 20.40 ± 0.05 | 20.40 | 17.1 | 0.426 ± 0.002 | 0.426 | 0.429 | 9.43 ± 0.06 | 9.46 | 10.4 |
-| 280 | 32.4 ± 0.1 | 32.4 | 28.1 | 0.381 ± 0.003 | 0.379 | 0.383 | 7.56 ± 0.09 | 7.46 | 8.3 |
+| 160 | 0.374 ± 0.005 | 0.361 | 0.214 | 0.573 ± 0.001 | 0.573 | 0.574 | 14.19 ± 0.04 | 14.19 | 15.6 |
+| 180 | 1.199 ± 0.007 | 1.185 | 0.786 | 0.548 ± 0.001 | 0.548 | 0.549 | 13.49 ± 0.03 | 13.56 | 14.9 |
+| 200 | 3.01 ± 0.01 | 3.01 | 2.17 | 0.522 ± 0.001 | 0.523 | 0.524 | 12.81 ± 0.05 | 12.83 | 14.1 |
+| 220 | 6.35 ± 0.04 | 6.41 | 4.92 | 0.496 ± 0.001 | 0.494 | 0.496 | 11.97 ± 0.03 | 11.93 | 13.1 |
+| 240 | 11.91 ± 0.05 | 12.00 | 9.67 | 0.463 ± 0.001 | 0.463 | 0.465 | 10.89 ± 0.03 | 10.86 | 11.9 |
+| 260 | 20.41 ± 0.09 | 20.40 | 17.1 | 0.426 ± 0.001 | 0.426 | 0.429 | 9.43 ± 0.03 | 9.46 | 10.4 |
+| 280 | 32.3 ± 0.2 | 32.4 | 28.1 | 0.372 ± 0.006 | 0.379 | 0.383 | 7.4 ± 0.2 | 7.46 | 8.3 |
 
-The first pressure is 3 % too high because the coldest liquid is the slowest one. With other 28 runs it is 0.366 ± 0.002, and with 14 runs four times longer 0.362 ± 0.001.
+The first pressure is 3 % too high because the coldest liquid is the slowest one. With other 28 runs it is 0.365 ± 0.002, and with 14 runs four times longer LONG_RUNS.
 
 **Against measurements** [37, 38, 39]. The potentials of the three gases [34, 35] were made to give the density of the liquid and the critical temperature:
 
 | | Critical temperature (K) | Measured | Critical density (g/cm³) | Measured |
 |---|---|---|---|---|
-| Methane | 192.0 ± 0.6 | 190.6 | 0.162 ± 0.001 | 0.163 |
-| Ethylene | 283 ± 1 | 282.4 | 0.219 ± 0.003 | 0.214 |
-| Ethane | 302 ± 1 | 305.3 | 0.211 ± 0.001 | 0.206 |
+| Methane | 192 ± 1 | 190.6 | 0.161 ± 0.003 | 0.163 |
+| Ethylene | 284 ± 2 | 282.4 | 0.222 ± 0.004 | 0.214 |
+| Ethane | 301 ± 1 | 305.3 | 0.206 ± 0.002 | 0.206 |
 
 They come from the densities at the highest temperatures, with the laws that they follow close to the critical point: $`\rho_l - \rho_v \propto (T_c - T)^{0.326}`$, and a mean that is a straight line.
 
-The density of the liquid is within 1 % of the measured one, except close to the critical point. The vapour pressure is worse. In methane it is 10 % too high at its boiling point and 1 % at 170 K. In ethylene and ethane, it goes from 10 % too high near the critical point to 70 % too high at the lowest temperatures. That is the potential, because the NIST finds the same in ethane.
+The density of the liquid is within 1 % of the measured one, except close to the critical point. The vapour pressure is worse. In methane it is 8 % too high at its boiling point and 1 % at 170 K. In ethylene and ethane, it goes from 10 % too high near the critical point to 70 % too high at the lowest temperatures. That is the potential, because the NIST finds the same in ethane.
 
 **Size of the box.** At $`k_BT = 0.75\,\varepsilon`$, the density of the liquid is 0.25 ± 0.06 % below the one of the NIST with the usual 240 molecules, and 0.02 ± 0.06 % with 300. Close to the critical temperature, a drop and the vapour differ so little that the boxes do not tell them apart. `boiling` then raises an error, above some 0.95 times the critical temperature.
 
